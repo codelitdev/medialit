@@ -98,6 +98,13 @@ const IDENTIFIER_KEYS = new Set([
  * deduplicated and capped per source, which would drop repeated events, so
  * that instance turns both off and sends no logs.
  */
+/** The environment logs and PostHog report: `DEPLOY_ENV` (`production`,
+ * `qa`), else `NODE_ENV`. QA runs with `NODE_ENV=production`, so only
+ * `DEPLOY_ENV` tells it apart from production. */
+export function deployEnvironment(env: NodeJS.ProcessEnv): string {
+    return env.DEPLOY_ENV?.trim() || env.NODE_ENV || "development";
+}
+
 export function createMedialitObservability(
     env: NodeJS.ProcessEnv = process.env,
     options: {
@@ -113,7 +120,7 @@ export function createMedialitObservability(
         .replace(/\/+$/, "");
     return createObservability({
         serviceName: options.service ?? serviceName(),
-        environment: env.NODE_ENV || "development",
+        environment: deployEnvironment(env),
         ...(apiKey
             ? { posthog: { apiKey, host, client: options.client } }
             : {}),

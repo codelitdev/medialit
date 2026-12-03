@@ -10,7 +10,7 @@ import {
     setEventSinkForTests,
     trackEvent,
 } from "./events.js";
-import { createMedialitObservability } from "./log.js";
+import { createMedialitObservability, deployEnvironment } from "./log.js";
 
 let restore: (() => void) | undefined;
 afterEach(() => {
@@ -126,5 +126,44 @@ describe("the event allowlist", () => {
             assert.equal(key in properties, false, `${key} was sent`);
         }
         assert.doesNotMatch(JSON.stringify(properties), /holiday|example\.com/);
+    });
+});
+
+describe("the deploy environment", () => {
+    test("DEPLOY_ENV wins over NODE_ENV, which is the fallback", () => {
+        assert.equal(
+            deployEnvironment({ DEPLOY_ENV: "qa", NODE_ENV: "production" }),
+            "qa",
+        );
+        assert.equal(
+            deployEnvironment({ NODE_ENV: "production" }),
+            "production",
+        );
+        assert.equal(deployEnvironment({ DEPLOY_ENV: " " }), "development");
+    });
+
+    test("captured exceptions carry it", async () => {
+        const exceptions: Array<Record<string, unknown>> = [];
+        const client: CaptureClient = {
+            captureException: (_error, _subject, properties) =>
+                exceptions.push(properties ?? {}),
+            capture: () => {},
+            shutdown: async () => {},
+        };
+        const errors = createMedialitObservability(
+            {
+                POSTHOG_API_KEY: "phc_test",
+                NODE_ENV: "production",
+                DEPLOY_ENV: "qa",
+            },
+            { client, service: "medialit-test" },
+        );
+        errors.captureException({
+            error: new Error("boom"),
+            source: "test",
+            subjectId: "system",
+        });
+        await errors.shutdown(1000);
+        assert.equal(exceptions[0]?.environment, "qa");
     });
 });
