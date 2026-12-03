@@ -1,5 +1,11 @@
 # @medialit/web
 
+## 0.5.1
+
+### Patch Changes
+
+- 7bf69d7: Logs, errors and browser telemetry report `DEPLOY_ENV` as their environment, falling back to `NODE_ENV`, so QA and production can be told apart in PostHog.
+
 ## 0.5.0
 
 ### Minor Changes
