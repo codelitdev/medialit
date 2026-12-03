@@ -420,7 +420,7 @@ The API and the workers check the job queue every minute. When something is wron
 | `jobs_failure_spike`   | More than 10 jobs failed for good in the last 10 minutes.                                                                               | `jobs list --status failed --since 1h` shows why. Fix the cause, often storage or the database, then retry them.                                 |
 | `webp_busy`            | Seal skipped WebP because every conversion slot was busy.                                                                               | Images sealed meanwhile kept their original. Raise `WEBP_CONCURRENCY` if the API has spare CPU and memory.                                       |
 
-With `POSTHOG_API_KEY` set, the API and the worker also send their logs and errors to PostHog. A job that fails for good shows there as an exception from `worker.<job type>.failed`.
+With `POSTHOG_API_KEY` set, the API and the worker also send their logs and errors to PostHog. A job that fails for good shows there as an exception from `worker.<job type>.failed`. Logs and errors report `DEPLOY_ENV` as their environment, or `NODE_ENV` when it is unset, so set `DEPLOY_ENV` (for example `qa`) when several installs send to one PostHog project.
 
 ### The jobs command
 
