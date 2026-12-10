@@ -17,6 +17,11 @@ import { posterJob } from "../media/poster";
 import { mp4Job } from "../media/mp4";
 import { hlsJob } from "../media/hls";
 import { captionsJobDefinition } from "../media/captions";
+import {
+    mediaHashBackfillJob,
+    mediaHashBackfillPeriodic,
+    mediaHashJob,
+} from "../media/content-hash";
 import { registerWebhookHooks, webhookDeliverJob } from "../webhooks/delivery";
 import type { JobDefinition, PeriodicJob } from "./runner";
 
@@ -68,6 +73,8 @@ export const jobDefinitions: JobDefinition[] = [
     mp4Job,
     hlsJob,
     captionsJobDefinition,
+    mediaHashJob,
+    mediaHashBackfillJob,
     webhookDeliverJob(),
 ];
 
@@ -80,4 +87,6 @@ export const periodicJobs: PeriodicJob[] = [
     { type: "jobs.prune", everyMs: HOUR_MS },
     // Settles media whose derivative jobs stopped without a result.
     { type: PROCESSING_RECONCILE_JOB, everyMs: 5 * 60 * 1000 },
+    // Hashes media uploaded before hashes, and any an upload couldn't.
+    mediaHashBackfillPeriodic,
 ];

@@ -30,11 +30,17 @@ import getTags from "./utils/get-tags";
 import {
     completeUploadingMediaRecord,
     createUploadingMediaRecord,
+    getDb,
     deleteUploadingMediaRecord,
     getUploadingMediaSize,
 } from "@/db";
 import { hasEnoughStorage } from "./storage-middleware";
 import { deleteQuietly, makeWorkDir, removeWorkDir } from "./work-files";
+import {
+    hashForStoredSize,
+    queueMediaHash,
+    type UploadHash,
+} from "./content-hash";
 
 /** An image the thumbnail step refuses to decode (over the pixel limit). */
 class ThumbnailSkipped extends Error {
@@ -142,6 +148,10 @@ export interface StoredUpload extends UploadTarget {
     caption?: string;
     group?: string;
     signature?: string;
+    /** The SHA-256 of the bytes as they streamed in, when the transport
+     * could follow them all. Used only if it covers the stored size;
+     * otherwise the `media.hash` job reads the file back. */
+    hash?: UploadHash;
 }
 
 /**
@@ -154,7 +164,8 @@ export interface StoredUpload extends UploadTarget {
  *    videos.
  *    Videos are read through a presigned URL, so only the bytes ffmpeg needs
  *    are fetched.
- * 3. Marks the media record `startUpload` wrote as uploaded.
+ * 3. Marks the media record `startUpload` wrote as uploaded, with the
+ *    upload's SHA-256, or queues the `media.hash` job when it has none.
  *
  * If any step but the thumbnail fails, every object it stored and its record
  * are deleted, so a rejected upload leaves nothing behind.
@@ -165,6 +176,7 @@ export async function finalizeStoredUpload(
     const { mediaId, ext, key, userId, appId } = upload;
     const startedAt = Date.now();
     let storedSize = 0;
+    let sha256: string | null = null;
     let thumbnailOutcome: "made" | "skipped" | "failed" | "none" = "none";
     const tags = getTags(userId, upload.group);
     const stored = new Set<string>([key]);
@@ -182,6 +194,7 @@ export async function finalizeStoredUpload(
         const head = await headObject({ Key: key, Bucket: cloudBucket });
         const size = head.ContentLength ?? 0;
         storedSize = size;
+        sha256 = hashForStoredSize(upload.hash, size);
         await putObjectTagging({ Key: key, Tagging: tags });
 
         // The total already holds this upload's declared size; swap it for
@@ -257,6 +270,7 @@ export async function finalizeStoredUpload(
             fileName,
             mimeType,
             size,
+            sha256,
             thumbnailGenerated,
             thumbnailSize,
             accessControl:
@@ -268,6 +282,18 @@ export async function finalizeStoredUpload(
         });
         if (!completed) {
             throw new Error("The upload expired before it finished");
+        }
+        if (!sha256) {
+            // Never fails the upload: the backfill job queues it again.
+            await queueMediaHash(getDb(), {
+                mediaRowId: completed,
+                appId,
+            }).catch((err) => {
+                logger.error(
+                    { err, media_id: mediaId },
+                    "Failed to queue the media hash",
+                );
+            });
         }
     } catch (err) {
         await deleteQuietly([...stored], mediaId);
@@ -283,6 +309,7 @@ export async function finalizeStoredUpload(
         transport: upload.transport,
         media_kind: mediaKind(upload.mimeType),
         size_bytes: storedSize,
+        hashed: sha256 !== null,
         duration_ms: Date.now() - startedAt,
     };
     logger.info(finished, "upload finished");

@@ -11,6 +11,12 @@ export const mediaSchema = z.object({
     originalFileName: z.string(),
     mimeType: z.string(),
     size: z.number(),
+    sha256: z
+        .string()
+        .nullable()
+        .describe(
+            "SHA-256 of the main file, lowercase hex. Null until it is known",
+        ),
     access: accessSchema,
     file: z.string(),
     thumbnail: z.string().optional(),

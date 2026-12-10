@@ -17,6 +17,7 @@ import {
     type JsonObject,
     object,
     serverOptions,
+    sha256,
     text,
     type WebhookClient,
     WebhookRefused,
@@ -545,6 +546,7 @@ export async function runMcpIntegrationTests(
         pending.add(mediaId);
         assert.equal(uploaded.originalFileName, filename);
         assert.equal(uploaded.size, png.length);
+        assert.equal(uploaded.sha256, sha256(png), "sha256 of the upload");
         assert.equal(uploaded.caption, caption);
         assert.equal(uploaded.group, group);
         assert.deepEqual(
@@ -588,6 +590,27 @@ export async function runMcpIntegrationTests(
             (await list(group)).map((item) => item.mediaId),
             [mediaId],
         );
+        // Media the account converts to WebP carries the WebP's hash.
+        const sealedHash = text(retrieved.sha256, "sha256");
+        assert.match(sealedHash, /^[0-9a-f]{64}$/);
+        assert.equal(
+            sealedHash === sha256(png),
+            retrieved.mimeType === "image/png",
+        );
+        const byHash = await client.callTool("list_media", {
+            group,
+            sha256: sealedHash.toUpperCase(),
+        });
+        assert.deepEqual(
+            (byHash.mediaItems as JsonObject[]).map((item) => item.mediaId),
+            [mediaId],
+            "list_media filtered by sha256",
+        );
+        const otherHash = await client.callTool("list_media", {
+            group,
+            sha256: "0".repeat(64),
+        });
+        assert.deepEqual(otherHash.mediaItems, []);
         await checkTotals(png.length, 1);
         log("PASS seal_media, get_media, list_media and storage/count totals");
 

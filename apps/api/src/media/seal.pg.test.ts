@@ -7,6 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
     chmod,
     mkdir,
@@ -263,6 +264,10 @@ async function files(
     return (await s3.listKeys(prefix, bucket))
         .map((key) => key.slice(prefix.length))
         .sort();
+}
+
+function sha256(body: Buffer): string {
+    return createHash("sha256").update(body).digest("hex");
 }
 
 async function bytes(
@@ -1236,6 +1241,10 @@ describe("seal", { skip }, () => {
         const webp = await bytes(media.mediaId, "public", "main.webp");
         assert.ok(isWebp(webp));
         assert.equal(sealed.size, webp.length);
+        // The hash follows the bytes served: the original's until the
+        // conversion, the WebP's after.
+        assert.equal(before?.sha256, sha256(original));
+        assert.equal(sealed.sha256, sha256(webp));
         const record = await row(media.mediaId);
         assert.equal(record?.fileName, "main.webp");
         assert.equal(record?.size, webp.length);

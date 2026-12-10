@@ -21,7 +21,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
         title: "List media",
         risk: "read",
         description:
-            "Returns a paginated list of media items. Optionally filter by access level (public or private) or group label.",
+            "Returns a paginated list of media items. Optionally filter by access level (public or private), group label, or SHA-256 of the file (to check whether a file is already uploaded).",
         inputSchema: z.object({
             page: z
                 .number()
@@ -40,6 +40,11 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 .optional()
                 .describe("Filter by access level"),
             group: z.string().optional().describe("Filter by group label"),
+            sha256: z
+                .string()
+                .regex(/^[0-9a-fA-F]{64}$/)
+                .optional()
+                .describe("Filter by the SHA-256 of the file, in hex"),
         }),
         outputSchema: mediaListSchema,
         annotations: { idempotentHint: true },
@@ -51,6 +56,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 page: args.page || 1,
                 group: args.group,
                 recordsPerPage: args.limit || 10,
+                sha256: args.sha256?.toLowerCase(),
             });
             return { mediaItems };
         },

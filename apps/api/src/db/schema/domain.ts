@@ -141,6 +141,10 @@ export const media = pgTable(
          * (pipelines-phase-1.md, D2). Null until then, or when it couldn't
          * be read. */
         metadata: jsonb("metadata").$type<MediaMetadata>(),
+        /** SHA-256 of the main file's bytes, lowercase hex. Hashed while the
+         * upload streams, again when seal converts the file to WebP, and by
+         * the `media.hash` job otherwise. Null until known. */
+        sha256: text("sha256"),
         /** The token of the seal that holds this media, and when its claim
          * expires. Set only while a seal is converting and copying. */
         sealClaim: text("seal_claim"),
@@ -158,6 +162,8 @@ export const media = pgTable(
             table.appId,
             table.temp,
         ),
+        // Duplicate checks look up a hash within an app.
+        sha256: index("media_app_sha256_idx").on(table.appId, table.sha256),
     }),
 );
 

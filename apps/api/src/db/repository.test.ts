@@ -39,6 +39,10 @@ import {
     totalMediaSize,
     syncBootstrapApiKey,
     touchApiKeyLastUsed,
+    countMediaHashJobsInFlight,
+    getMediaRowForHashing,
+    listMediaMissingSha256,
+    setMissingMediaSha256,
 } from "./repository.js";
 import { sealForTests } from "./test-records.js";
 import { createApiKey, getApiKeyBySecret } from "../apikey/queries.js";
@@ -360,6 +364,144 @@ describe("bootstrap keys", () => {
     });
 });
 
+async function getMediaRowId(mediaId: string): Promise<string | undefined> {
+    const [row] = await getDb()
+        .select({ id: schema.media.id })
+        .from(schema.media)
+        .where(eq(schema.media.mediaId, mediaId));
+    return row?.id;
+}
+
+describe("media hashes", () => {
+    const HASH_A = "a".repeat(64);
+    const HASH_B = "b".repeat(64);
+
+    async function media(
+        mediaId: string,
+        input: { sha256?: string | null; createdAt?: Date } = {},
+    ) {
+        const user = await account();
+        const [app] = await listApps(user.id);
+        const row = await createMediaRecord({
+            fileName: "main.png",
+            mediaId,
+            userId: user.id,
+            appId: app.id,
+            originalFileName: `${mediaId}.png`,
+            mimeType: "image/png",
+            size: 10,
+            thumbnailGenerated: false,
+            accessControl: "private",
+            temp: false,
+            sha256: input.sha256,
+            createdAt: input.createdAt,
+        });
+        return { userId: user.id, appId: app.id, mediaId, rowId: row.id };
+    }
+
+    test("filters the list and count by hash", async () => {
+        const one = await media("hash-filter-a", { sha256: HASH_A });
+        await createMediaRecord({
+            fileName: "main.png",
+            mediaId: "hash-filter-b",
+            userId: one.userId,
+            appId: one.appId,
+            originalFileName: "b.png",
+            mimeType: "image/png",
+            size: 10,
+            thumbnailGenerated: false,
+            accessControl: "private",
+            temp: false,
+            sha256: HASH_B,
+        });
+        const ids = { userId: one.userId, appId: one.appId };
+
+        const found = await listMedia({ ...ids, sha256: HASH_A });
+        assert.deepEqual(
+            found.map((row) => [row.mediaId, row.sha256]),
+            [["hash-filter-a", HASH_A]],
+        );
+        assert.equal(await countMedia({ ...ids, sha256: HASH_B }), 1);
+        assert.equal(await countMedia({ ...ids, sha256: "c".repeat(64) }), 0);
+        assert.equal(await countMedia(ids), 2);
+    });
+
+    test("the job fills only a missing hash of the file it read", async () => {
+        const ids = await media("hash-fill");
+        assert.equal((await getMediaRecord(ids))?.sha256, null);
+
+        // A seal converted the file meanwhile: another name and type.
+        assert.equal(
+            await setMissingMediaSha256({
+                mediaRowId: ids.rowId,
+                fileName: "main.webp",
+                mimeType: "image/png",
+                sha256: HASH_A,
+            }),
+            false,
+        );
+        assert.equal(
+            await setMissingMediaSha256({
+                mediaRowId: ids.rowId,
+                fileName: "main.png",
+                mimeType: "image/webp",
+                sha256: HASH_A,
+            }),
+            false,
+        );
+        assert.equal(
+            await setMissingMediaSha256({
+                mediaRowId: ids.rowId,
+                fileName: "main.png",
+                mimeType: "image/png",
+                sha256: HASH_A,
+            }),
+            true,
+        );
+        // Never overwrites a known hash.
+        assert.equal(
+            await setMissingMediaSha256({
+                mediaRowId: ids.rowId,
+                fileName: "main.png",
+                mimeType: "image/png",
+                sha256: HASH_B,
+            }),
+            false,
+        );
+        assert.equal((await getMediaRecord(ids))?.sha256, HASH_A);
+        assert.equal((await getMediaRowForHashing(ids.rowId))?.sha256, HASH_A);
+    });
+
+    test("the backfill lists old unhashed media without a hash job", async () => {
+        const old = new Date("2001-01-01T00:00:00Z");
+        const unhashed = await media("backfill-unhashed", { createdAt: old });
+        const queued = await media("backfill-queued", { createdAt: old });
+        await media("backfill-hashed", { createdAt: old, sha256: HASH_A });
+        await media("backfill-new");
+
+        await getDb()
+            .insert(schema.jobs)
+            .values({
+                id: "hash-job-backfill-queued",
+                type: "media.hash",
+                payload: { mediaRowId: queued.rowId },
+                mediaId: queued.rowId,
+                status: "queued",
+                maxAttempts: 5,
+            });
+
+        const listed = await listMediaMissingSha256({
+            createdBefore: new Date("2002-01-01T00:00:00Z"),
+            limit: 100,
+        });
+        const ids = listed.map((row) => row.id);
+        assert.ok(ids.includes(unhashed.rowId));
+        assert.ok(!ids.includes(queued.rowId));
+        assert.equal(listed.length, 1);
+        assert.equal(await countMediaHashJobsInFlight(), 1);
+    });
+});
+
 describe("uploads in progress", () => {
     async function startUpload(mediaId: string, size: number) {
         const user = await account();
@@ -403,16 +545,18 @@ describe("uploads in progress", () => {
                 fileName: "main.mp4",
                 mimeType: "video/mp4",
                 size: 4800,
+                sha256: "a".repeat(64),
                 thumbnailGenerated: true,
                 accessControl: "public",
                 group: "clips",
                 caption: "hi",
             }),
-            true,
+            (await getMediaRowId(ids.mediaId)) ?? "missing",
         );
         const media = await getMediaRecord(ids);
         assert.ok(media);
         assert.equal(media.size, 4800);
+        assert.equal(media.sha256, "a".repeat(64));
         assert.equal(media.temp, true);
         assert.equal(media.accessControl, "public");
         assert.equal(media.group, "clips");
@@ -428,7 +572,7 @@ describe("uploads in progress", () => {
                 thumbnailGenerated: false,
                 accessControl: "private",
             }),
-            false,
+            null,
         );
         assert.equal((await getMediaRecord(ids))?.size, 4800);
     });
@@ -446,7 +590,7 @@ describe("uploads in progress", () => {
                 thumbnailGenerated: false,
                 accessControl: "private",
             }),
-            false,
+            null,
         );
 
         await createMediaRecord({

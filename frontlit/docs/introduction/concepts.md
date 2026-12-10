@@ -188,6 +188,14 @@ if (hls?.status === "ready" && Hls.isSupported()) {
 }
 ```
 
+## Content hashes
+
+Every media response has a **`sha256`**: the SHA-256 of the file's bytes, as lowercase hex. Compare it with a hash of a local file to tell whether the file changed, or with a hash of a download to check it arrived intact.
+
+- MediaLit hashes the file as it is uploaded, through form-data, resumable (tus) and MCP uploads alike. When it can't, for example when a resumable upload continues on another server, it hashes the stored file shortly after, and `sha256` is `null` until then. Files uploaded before MediaLit kept hashes get theirs the same way.
+- The hash always describes the file that `file` serves. When the app converts images to [WebP](#image-processing), sealing replaces the hash of the original with the hash of the WebP.
+- To check whether a file is already uploaded, list media with the `sha256` filter: `POST /media/get` with `{ "sha256": "…" }`, `medialit.list(1, 10, { sha256 })` in the Node SDK, or `list_media` over MCP. Only sealed files are listed.
+
 ## Limits
 
 Your plan sets the largest file you can upload and your total storage. Uploads that would go over either limit are refused with a message you can show to the user. When you [self-host](/docs/self-hosting), you set the limits yourself.

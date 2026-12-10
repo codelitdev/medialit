@@ -61,6 +61,7 @@ import {
     renewSealClaim,
 } from "@/db";
 import { afterSealCommit } from "./derivatives";
+import { sha256OfFile } from "./content-hash";
 import { getMedia, getTotalSpace } from "./queries";
 import generateKey from "./utils/generate-key";
 import { webpLimits, webpSlots } from "./webp-limits";
@@ -106,7 +107,7 @@ class ClaimLost extends Error {
 
 type WebpOutcome =
     | { kind: "none" }
-    | { kind: "converted"; key: string; size: number }
+    | { kind: "converted"; key: string; size: number; sha256: string }
     | {
           kind: "skipped" | "failed";
           reason: string;
@@ -419,6 +420,7 @@ async function runSeal(
                       fileName: "main.webp",
                       mimeType: "image/webp",
                       size: converted.size,
+                      sha256: converted.sha256,
                   }
                 : undefined,
             inTransaction: (tx, id) => afterSealCommit(tx, id, planned),
@@ -676,6 +678,7 @@ async function convertMain(input: {
             message: result.message,
         };
     }
+    const sha256 = await sha256OfFile(output);
     input.onStored(input.destinationKey);
     await putObject(
         {
@@ -687,5 +690,10 @@ async function convertMain(input: {
         },
         { abortSignal: input.signal },
     );
-    return { kind: "converted", key: input.destinationKey, size: result.size };
+    return {
+        kind: "converted",
+        key: input.destinationKey,
+        size: result.size,
+        sha256,
+    };
 }

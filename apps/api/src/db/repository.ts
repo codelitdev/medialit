@@ -119,6 +119,8 @@ export type MediaRecord = {
     processingStatus: ProcessingStatus;
     processingError?: string;
     metadata?: MediaMetadata;
+    /** SHA-256 of the main file, lowercase hex; null until known. */
+    sha256: string | null;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -257,6 +259,7 @@ function mapMedia(row: typeof media.$inferSelect): MediaRecord {
         processingStatus: row.processingStatus,
         processingError: row.processingError || undefined,
         metadata: row.metadata ?? undefined,
+        sha256: row.sha256 ?? null,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     };
@@ -858,8 +861,10 @@ export async function createMediaRecord(
         | "updatedAt"
         | "processingStatus"
         | "processingError"
+        | "sha256"
     > & {
         id?: string;
+        sha256?: string | null;
         createdAt?: Date;
         processingStatus?: ProcessingStatus;
     },
@@ -882,6 +887,7 @@ export async function createMediaRecord(
             group: input.group,
             caption: input.caption,
             temp: input.temp,
+            sha256: input.sha256 ?? null,
             ...(input.processingStatus
                 ? { processingStatus: input.processingStatus }
                 : {}),
@@ -921,6 +927,7 @@ export async function countMedia(input: {
     group?: string;
     search?: string;
     kind?: MediaKind;
+    sha256?: string;
 }): Promise<number> {
     const db = getDb();
     const filters = [
@@ -941,6 +948,7 @@ export async function countMedia(input: {
         );
     }
     if (input.kind) filters.push(mediaKindCondition(input.kind));
+    if (input.sha256) filters.push(eq(media.sha256, input.sha256));
     const [row] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(media)
@@ -957,6 +965,7 @@ export async function listMedia(input: {
     recordsPerPage?: number;
     search?: string;
     kind?: MediaKind;
+    sha256?: string;
     sort?: "newest" | "oldest" | "name" | "largest";
 }): Promise<MediaRecord[]> {
     const db = getDb();
@@ -980,6 +989,7 @@ export async function listMedia(input: {
         );
     }
     if (input.kind) filters.push(mediaKindCondition(input.kind));
+    if (input.sha256) filters.push(eq(media.sha256, input.sha256));
     const orderBy =
         input.sort === "oldest"
             ? asc(media.createdAt)
@@ -1222,7 +1232,13 @@ export async function commitSeal(input: {
     token: string;
     processingStatus: "ready" | "failed" | "processing";
     processingError?: string;
-    webp?: { fileName: string; mimeType: string; size: number };
+    webp?: {
+        fileName: string;
+        mimeType: string;
+        size: number;
+        /** The WebP's SHA-256; it replaces the original's. */
+        sha256: string;
+    };
     /** Read before the commit (D2); null when it couldn't be read. */
     metadata: MediaMetadata | null;
     inTransaction: (tx: Executor, mediaRowId: string) => Promise<void>;
@@ -1249,6 +1265,7 @@ export async function commitSeal(input: {
                           fileName: input.webp.fileName,
                           mimeType: input.webp.mimeType,
                           size: input.webp.size,
+                          sha256: input.webp.sha256,
                       }
                     : {}),
                 updatedAt: now(),
@@ -1294,20 +1311,23 @@ export async function createUploadingMediaRecord(input: {
     });
 }
 
-/** Marks an upload finished with its final details. Returns false when the
- * row is gone, for example because the temp cleanup job expired it. */
+/** Marks an upload finished with its final details. Returns the row's ID, or
+ * null when the row is gone, for example because the temp cleanup job
+ * expired it. */
 export async function completeUploadingMediaRecord(input: {
     mediaId: string;
     fileName: string;
     mimeType: string;
     size: number;
+    /** Hashed while the upload streamed; null when it wasn't. */
+    sha256?: string | null;
     thumbnailGenerated: boolean;
     /** The thumbnail's size, recorded as its `thumbnail` derivative. */
     thumbnailSize?: number;
     accessControl: "public" | "private";
     group?: string;
     caption?: string;
-}): Promise<boolean> {
+}): Promise<string | null> {
     return await getDb().transaction(async (tx) => {
         const rows = await tx
             .update(media)
@@ -1315,6 +1335,7 @@ export async function completeUploadingMediaRecord(input: {
                 fileName: input.fileName,
                 mimeType: input.mimeType,
                 size: input.size,
+                sha256: input.sha256 ?? null,
                 thumbnailGenerated: input.thumbnailGenerated,
                 accessControl: input.accessControl,
                 group: input.group ?? null,
@@ -1329,14 +1350,14 @@ export async function completeUploadingMediaRecord(input: {
                 ),
             )
             .returning({ id: media.id });
-        if (rows.length === 0) return false;
+        if (rows.length === 0) return null;
         if (input.thumbnailGenerated) {
             await recordThumbnailDerivative(tx, {
                 mediaRowId: rows[0].id,
                 size: input.thumbnailSize ?? 0,
             });
         }
-        return true;
+        return rows[0].id;
     });
 }
 
@@ -1721,4 +1742,96 @@ export async function seedWebOAuthClient(input: {
         createdAt: timestamp,
         updatedAt: timestamp,
     });
+}
+
+/** A media row whose main file the `media.hash` job reads. */
+export async function getMediaRowForHashing(mediaRowId: string): Promise<{
+    mediaId: string;
+    fileName: string;
+    mimeType: string;
+    accessControl: string;
+    temp: boolean;
+    uploaded: boolean;
+    sha256: string | null;
+} | null> {
+    const [row] = await getDb()
+        .select({
+            mediaId: media.mediaId,
+            fileName: media.fileName,
+            mimeType: media.mimeType,
+            accessControl: media.accessControl,
+            temp: media.temp,
+            uploaded: media.uploaded,
+            sha256: media.sha256,
+        })
+        .from(media)
+        .where(eq(media.id, mediaRowId))
+        .limit(1);
+    return row ?? null;
+}
+
+/**
+ * Records the hash the `media.hash` job read. Only fills a missing hash, and
+ * only while the row still names the file that was read: a WebP conversion
+ * at seal changes the name and type and records its own hash. Publishing
+ * copies the bytes unchanged, so a hash read before it still holds.
+ */
+export async function setMissingMediaSha256(input: {
+    mediaRowId: string;
+    fileName: string;
+    mimeType: string;
+    sha256: string;
+}): Promise<boolean> {
+    const rows = await getDb()
+        .update(media)
+        .set({ sha256: input.sha256 })
+        .where(
+            and(
+                eq(media.id, input.mediaRowId),
+                eq(media.fileName, input.fileName),
+                eq(media.mimeType, input.mimeType),
+                eq(media.uploaded, true),
+                isNull(media.sha256),
+            ),
+        )
+        .returning({ id: media.id });
+    return rows.length > 0;
+}
+
+/**
+ * Uploaded media with no hash, oldest first, skipping rows a `media.hash`
+ * job is working on or already gave up on. `createdBefore` leaves uploads
+ * that just finished to the hash their own upload queued.
+ */
+export async function listMediaMissingSha256(input: {
+    createdBefore: Date;
+    limit: number;
+}): Promise<Array<{ id: string; appId: string }>> {
+    return await getDb()
+        .select({ id: media.id, appId: media.appId })
+        .from(media)
+        .where(
+            and(
+                isNull(media.sha256),
+                eq(media.uploaded, true),
+                lt(media.createdAt, input.createdBefore),
+                sql`not exists (select 1 from ${jobs} where ${jobs.mediaId} = ${media.id} and ${jobs.type} = 'media.hash' and ${jobs.status} in ('queued', 'running', 'failed'))`,
+            ),
+        )
+        .orderBy(asc(media.createdAt))
+        .limit(input.limit);
+}
+
+/** Queued and running `media.hash` jobs. */
+export async function countMediaHashJobsInFlight(): Promise<number> {
+    const [row] = await getDb()
+        .select({ count: count() })
+        .from(jobs)
+        .where(
+            and(
+                eq(jobs.type, "media.hash"),
+                inArray(jobs.status, ["queued", "running"]),
+            ),
+        );
+    return Number(row?.count ?? 0);
 }

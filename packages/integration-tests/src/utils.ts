@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +71,10 @@ export function integer(value: unknown, label: string): number {
         `${label} must be a nonnegative integer`,
     );
     return value;
+}
+
+export function sha256(bytes: Buffer): string {
+    return createHash("sha256").update(Uint8Array.from(bytes)).digest("hex");
 }
 
 export function isWebp(bytes: Buffer): boolean {

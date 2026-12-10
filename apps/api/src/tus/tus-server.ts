@@ -24,6 +24,7 @@ import {
 } from "../auth/scopes";
 import { validateUploadConstraints } from "../media/storage-middleware";
 import { newUploadTarget, parseUploadKey, startUpload } from "../media/ingest";
+import { hashTusWrites } from "../media/content-hash";
 import { createTusUpload } from "./queries";
 import mediaService from "../media/service";
 
@@ -46,6 +47,12 @@ export const store = new S3Store({
         region: cloudRegion || "us-east-1",
         bucket: cloudBucket,
     },
+});
+
+// Hashes each upload's bytes as they arrive, while they all reach this
+// process in order. A hash idle longer than an upload may live is dropped.
+hashTusWrites(store, {
+    idleMs: SIGNATURE_VALIDITY_MINUTES * 60 * 1000,
 });
 
 /** Upload IDs are keys with slashes, so URLs carry them base64url-encoded. */

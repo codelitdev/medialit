@@ -9,5 +9,7 @@ export default interface GetPageProps {
     recordsPerPage?: number;
     search?: string;
     kind?: "image" | "video" | "pdf" | "other";
+    /** Lowercase hex SHA-256 of the main file. */
+    sha256?: string;
     sort?: "newest" | "oldest" | "name" | "largest";
 }

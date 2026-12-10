@@ -1665,6 +1665,12 @@
                         "type": "number",
                         "format": "float"
                     },
+                    "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "nullable": true,
+                        "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                    },
                     "access": {
                         "type": "string",
                         "enum": ["public", "private"]
@@ -1813,6 +1819,7 @@
                     "originalFileName",
                     "mimeType",
                     "size",
+                    "sha256",
                     "access",
                     "file",
                     "processing",
@@ -1835,6 +1842,12 @@
                     "size": {
                         "type": "number",
                         "format": "float"
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "nullable": true,
+                        "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
                     },
                     "access": {
                         "type": "string",
@@ -1859,6 +1872,7 @@
                     "originalFileName",
                     "mimeType",
                     "size",
+                    "sha256",
                     "access",
                     "createdAt"
                 ],
@@ -1961,6 +1975,12 @@
                     },
                     "group": {
                         "type": "string"
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64,
+                        "description": "Only media whose main file has this SHA-256 (hex), for example to check whether a file is already uploaded"
                     }
                 },
                 "additionalProperties": false

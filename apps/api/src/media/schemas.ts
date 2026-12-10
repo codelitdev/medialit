@@ -33,6 +33,13 @@ export const getMediaSchema = Joi.object({
     limit: Joi.number().positive(),
     access: Joi.string().valid("public", "private"),
     group: Joi.string(),
+    sha256: Joi.string()
+        .hex()
+        .length(64)
+        .lowercase()
+        .description(
+            "Only media whose main file has this SHA-256 (hex), for example to check whether a file is already uploaded",
+        ),
 });
 
 export interface MediaResponse {
@@ -40,6 +47,8 @@ export interface MediaResponse {
     originalFileName: string;
     mimeType: string;
     size: number;
+    /** SHA-256 of the main file, lowercase hex. Null until known. */
+    sha256: string | null;
     access: AccessControl;
     file: string;
     thumbnail: string;
@@ -59,6 +68,7 @@ export interface MediaListItemResponse {
     originalFileName: string;
     mimeType: string;
     size: number;
+    sha256: string | null;
     access: AccessControl;
     thumbnail: string;
     caption?: string;
@@ -71,6 +81,13 @@ export const mediaResponseSchema = Joi.object<MediaResponse>({
     originalFileName: Joi.string().required(),
     mimeType: Joi.string().required(),
     size: Joi.number().required(),
+    sha256: Joi.string()
+        .pattern(/^[0-9a-f]{64}$/)
+        .allow(null)
+        .required()
+        .description(
+            "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP.",
+        ),
     access: Joi.string().valid("public", "private").required(),
     file: Joi.string().uri().required(),
     thumbnail: Joi.string().uri().optional().allow(""),
@@ -127,6 +144,13 @@ export const mediaListItemResponseSchema = Joi.object<MediaListItemResponse>({
     originalFileName: Joi.string().required(),
     mimeType: Joi.string().required(),
     size: Joi.number().required(),
+    sha256: Joi.string()
+        .pattern(/^[0-9a-f]{64}$/)
+        .allow(null)
+        .required()
+        .description(
+            "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP.",
+        ),
     access: Joi.string().valid("public", "private").required(),
     thumbnail: Joi.string().uri().optional().allow(""),
     caption: Joi.string().optional().allow(""),

@@ -1,3 +1,4 @@
+import { createHash } from "crypto";
 import { createWriteStream, ReadStream } from "fs";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
@@ -197,6 +198,36 @@ export const downloadObject = async (params: {
         createWriteStream(params.destination),
         { signal: params.abortSignal },
     );
+};
+
+/** Streams an object through SHA-256 without keeping it, and returns the
+ * lowercase hex digest and the bytes read. */
+export const hashObject = async (params: {
+    Key: string;
+    Bucket?: string;
+    abortSignal?: AbortSignal;
+}): Promise<{ sha256: string; size: number }> => {
+    const bucket = params.Bucket || cloudBucket;
+    const response = await getS3Client(bucket).send(
+        new GetObjectCommand({ Bucket: bucket, Key: params.Key }),
+        { abortSignal: params.abortSignal },
+    );
+    if (!response.Body) {
+        throw new Error(`Object has no body: ${params.Key}`);
+    }
+    const hash = createHash("sha256");
+    let size = 0;
+    await pipeline(
+        response.Body as Readable,
+        async function (source: AsyncIterable<Buffer>) {
+            for await (const chunk of source) {
+                hash.update(chunk);
+                size += chunk.length;
+            }
+        },
+        { signal: params.abortSignal },
+    );
+    return { sha256: hash.digest("hex"), size };
 };
 
 /** Sets an object's tags from a `key=value&key=value` string. Does nothing

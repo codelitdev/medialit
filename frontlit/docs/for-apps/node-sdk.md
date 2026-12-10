@@ -102,7 +102,7 @@ const media = await medialit.list(1, 20, {
 });
 ```
 
-Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access` and `group` filters.
+Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access`, `group` and `sha256` filters. Filter by `sha256` to check whether a file is already uploaded; see [Content hashes](/docs/concepts#content-hashes).
 
 ## delete
 
