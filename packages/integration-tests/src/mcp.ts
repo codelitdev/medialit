@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+    fetchWithRateLimit,
     checkProcessing,
     checkWebhooks,
     generatePng,
@@ -88,13 +89,15 @@ class McpClient {
             headers.set("mcp-protocol-version", this.protocolVersion);
         }
 
-        const response = await fetch(this.endpoint, {
+        // A deployed server limits MCP requests per minute; wait out a 429
+        // as the REST suite does.
+        const response = await fetchWithRateLimit(this.endpoint, () => ({
             method: "POST",
             headers,
             body: JSON.stringify(message),
             redirect: "error",
             signal: AbortSignal.timeout(30_000),
-        });
+        }));
         assert.equal(
             response.headers.get("mcp-session-id"),
             null,
