@@ -18,13 +18,20 @@ const RETRYABLE_CLIENT_ERRORS = new Set([408, 409, 423, 429]);
 /**
  * tus-js-client's default retry rule, plus 408 (request timeout) and 429
  * (rate limited): both mean "try again", not "this upload is wrong".
+ *
+ * A 409 on a PATCH is an offset mismatch, which a retry fixes by asking the
+ * server for the offset again. A 409 on the POST that creates the upload
+ * means the upload's unique path is taken, and retrying can't change that.
  */
 export function shouldRetryUpload(err: {
+    originalRequest?: { getMethod(): string } | null;
     originalResponse?: { getStatus(): number } | null;
 }): boolean {
     const status = err.originalResponse ? err.originalResponse.getStatus() : 0;
+    const method = err.originalRequest?.getMethod().toUpperCase();
     const online =
         typeof navigator === "undefined" || navigator.onLine !== false;
+    if (status === 409 && method === "POST") return false;
     const retryable =
         status < 400 || status >= 500 || RETRYABLE_CLIENT_ERRORS.has(status);
     return online && retryable;
@@ -78,6 +85,7 @@ export async function uploadFile(
                     "application/octet-stream",
                 access: options.access || "private",
                 caption: options.caption || "",
+                ...(options.uniquePath ? { uniquePath: "true" } : {}),
             },
             retryDelays: options.retryDelays || DEFAULT_RETRY_DELAYS,
             onShouldRetry: (err) => shouldRetryUpload(err),

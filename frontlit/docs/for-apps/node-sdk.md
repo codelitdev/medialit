@@ -66,6 +66,7 @@ type={{
     access: { type: '"public" | "private"', default: '"private"' },
     caption: { type: "string" },
     group: { type: "string", description: "Puts the file in a group." },
+    uniquePath: { type: "boolean", description: "Keeps the file at a unique path: group is its folder and fileName its name. See [Unique paths](/docs/concepts#unique-paths)." },
     fileName: { type: "string", description: 'Name to store. Defaults to the file name for a path, otherwise "file". Its extension sets the type.' },
     mimeType: { type: "string", description: "Overrides the type found from the file name." },
   }}
@@ -102,7 +103,7 @@ const media = await medialit.list(1, 20, {
 });
 ```
 
-Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access`, `group` and `sha256` filters. Filter by `sha256` to check whether a file is already uploaded; see [Content hashes](/docs/concepts#content-hashes).
+Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access`, `group`, `folder` and `sha256` filters. `folder` lists a folder and the folders below it, such as `/photos`; see [Unique paths](/docs/concepts#unique-paths). Filter by `sha256` to check whether a file is already uploaded; see [Content hashes](/docs/concepts#content-hashes).
 
 ## delete
 

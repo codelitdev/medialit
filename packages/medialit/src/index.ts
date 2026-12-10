@@ -18,6 +18,10 @@ export interface MediaLitConfig {
 
 export interface UploadOptions {
     group?: string;
+    /** Keep the file at a unique path: `group` is its folder, such as
+     * `/photos/2026`, and `fileName` its name. Fails with 409 when a sealed
+     * file in the app is already there, ignoring case. */
+    uniquePath?: boolean;
     access?: "private" | "public";
     caption?: string;
     /** Defaults to the file's name for a path. Its extension sets the type. */
@@ -202,6 +206,7 @@ export class MediaLit {
         if (options.access) formData.append("access", options.access);
         if (options.caption) formData.append("caption", options.caption);
         if (options.group) formData.append("group", options.group);
+        if (options.uniquePath) formData.append("uniquePath", "true");
 
         const response = await fetch(`${this.endpoint}/media/create`, {
             method: "POST",
@@ -282,6 +287,9 @@ export class MediaLit {
             group?: string;
             /** Only media whose file has this SHA-256 (hex). */
             sha256?: string;
+            /** Only media whose group is this folder or below it, such as
+             * `/photos` for `/photos` and `/photos/2026`, ignoring case. */
+            folder?: string;
         } = {},
     ): Promise<Media[]> {
         // The API reads these from the body, not the query string.

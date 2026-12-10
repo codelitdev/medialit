@@ -53,6 +53,8 @@ interface UploadProps {
     caption: string;
     group?: string;
     signature?: string;
+    /** Keep the file at a unique path: group is its folder. */
+    uniquePath?: boolean;
 }
 
 /* Stores a file held in memory and finishes it like any other upload. */
@@ -66,6 +68,7 @@ async function upload({
     caption,
     group,
     signature,
+    uniquePath,
 }: UploadProps): Promise<string> {
     const target = newUploadTarget(fileName);
     await startUpload(target, {
@@ -98,6 +101,7 @@ async function upload({
         group,
         signature,
         hash: { sha256: sha256Of(body), bytes: body.length },
+        uniquePath,
     });
 }
 
@@ -107,6 +111,7 @@ type MappedMedia = Partial<
     access: AccessControl;
     thumbnail: string;
     sha256: string | null;
+    uniquePath: boolean;
     createdAt: Date;
 };
 
@@ -120,6 +125,7 @@ async function getPage({
     search,
     kind,
     sha256,
+    folder,
     sort,
 }: GetPageProps): Promise<MappedMedia[]> {
     const result = await getPaginatedMedia({
@@ -132,6 +138,7 @@ async function getPage({
         search,
         kind,
         sha256,
+        folder,
         sort,
     });
     const mappedResult = result.map(
@@ -141,6 +148,7 @@ async function getPage({
             mimeType: media.mimeType,
             size: media.size,
             sha256: media.sha256,
+            uniquePath: media.uniquePath,
             access:
                 media.accessControl === Constants.AccessControl.PRIVATE
                     ? Constants.AccessControl.PRIVATE
@@ -219,6 +227,7 @@ async function getMediaResponse(
         processingStatus?: ProcessingStatus;
         processingError?: string;
         sha256?: string | null;
+        uniquePath?: boolean;
     };
     const derivativeRows = await listDerivativesByMediaId(
         getDb(),
@@ -231,6 +240,7 @@ async function getMediaResponse(
         mimeType: media.mimeType,
         size: media.size,
         sha256: record.sha256 ?? null,
+        uniquePath: record.uniquePath ?? false,
         access:
             media.accessControl === Constants.AccessControl.PRIVATE
                 ? Constants.AccessControl.PRIVATE

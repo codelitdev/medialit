@@ -123,6 +123,7 @@ Returns a paginated list of finalized (sealed) media items.
     - `limit` _(number, optional)_: Items per page (default: `10`).
     - `access` _("public" | "private", optional)_: Filter by accessibility level.
     - `group` _(string, optional)_: Filter by custom group label.
+    - `folder` _(string, optional)_: List a folder and the folders below it, such as `/photos`. Ignores case.
     - `sha256` _(string, optional)_: Filter by the SHA-256 of the file, in hex, to check whether a file is already uploaded.
 - **Output:** `{ mediaItems: Array, total: number, page: number }`
 
@@ -181,6 +182,7 @@ Uploads a new file directly using base64-encoded payload parameters.
     - `caption` _(string, optional)_: Text description or caption.
     - `access` _("public" | "private", optional)_: Access controls (default: `private`).
     - `group` _(string, optional)_: Custom folder/group tag.
+    - `uniquePath` _(boolean, optional)_: Keep the file at a unique path: `group` is its folder, such as `/photos`, and `fileName` its name. A taken path returns a `conflict` error with reason `path_taken`, and an invalid folder or name `validation_failed` with reason `invalid_path`. See [Unique paths](/docs/concepts#unique-paths).
 - **Output:** `{ mediaId: string }`
 - **Limits:** Requests to the MCP server are limited to 2 MB, and base64 makes a file about a third larger, so this tool works for files up to about 1.5 MB. For larger files, an agent that can run commands can use the [CLI](/docs/cli), which uploads in resumable chunks. Otherwise, use `create_upload_signature` and upload the file with [`@medialit/uploader`](/docs/other-frameworks) or the REST API.
 

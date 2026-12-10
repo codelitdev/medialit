@@ -44,7 +44,8 @@ router.post(
                             file: { type: "string", format: "binary" },
                             caption: { type: "string" },
                             access: { type: "string", enum: ["public", "private"] },
-                            group: { type: "string" }
+                            group: { type: "string" },
+                            uniquePath: { type: "string", enum: ["true", "false"], description: "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case." }
                         },
                         required: ["file"]
                     }
@@ -70,6 +71,7 @@ router.post(
                 }
             }
         }
+        #swagger.responses[409] = { description: 'Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case)' }
         #swagger.responses[503] = { description: 'Too many uploads in progress; retry after the Retry-After header' }
         #swagger.responses[500] = { description: 'Internal Server Error' }
     */
@@ -249,6 +251,7 @@ router.post(
             }
         }
         #swagger.responses[404] = { description: 'Media not found' }
+        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case). The media stays temporary.' }
         #swagger.responses[500] = { description: 'Internal Server Error' }
         #swagger.responses[503] = {
             description: 'Another request is sealing this media and did not finish in time. Retry after the number of seconds in Retry-After; the retry returns the sealed media.',

@@ -32,6 +32,11 @@ Options:
   --private             ls: only private files
   --caption <text>      upload: caption for the files
   --group <name>        upload: put files in a group. ls: only that group
+  --path <path>         upload: one file's unique path, such as
+                        /photos/beach.jpg (group /photos, name beach.jpg).
+                        Fails if a file is already there (ignoring case)
+  --dir <folder>        upload: put each file at <folder>/<file name>, as
+                        a unique path. ls: files in that folder and below
   --temp                upload: don't seal, so unused files are deleted
   --page <n>, --limit <n>   ls: page through files
   --no-browser          login: print the URL instead of opening it
@@ -71,6 +76,8 @@ async function main(argv: string[]): Promise<void> {
             private: { type: "boolean" },
             caption: { type: "string" },
             group: { type: "string" },
+            path: { type: "string" },
+            dir: { type: "string" },
             temp: { type: "boolean" },
             page: { type: "string" },
             limit: { type: "string" },

@@ -145,6 +145,11 @@ export const media = pgTable(
          * upload streams, again when seal converts the file to WebP, and by
          * the `media.hash` job otherwise. Null until known. */
         sha256: text("sha256"),
+        /** The upload asked for a unique path (issue #306): its group is a
+         * normalized folder such as `/photos/2026`, and no other sealed
+         * media in the app sits at the same group and originalFileName,
+         * ignoring case. */
+        uniquePath: boolean("unique_path").notNull().default(false),
         /** The token of the seal that holds this media, and when its claim
          * expires. Set only while a seal is converting and copying. */
         sealClaim: text("seal_claim"),
@@ -164,6 +169,24 @@ export const media = pgTable(
         ),
         // Duplicate checks look up a hash within an app.
         sha256: index("media_app_sha256_idx").on(table.appId, table.sha256),
+        // Finds the sealed media at a path, ignoring case, whether or not it
+        // asked for a unique one.
+        pathLookup: index("media_app_path_lookup_idx")
+            .on(
+                table.appId,
+                sql`lower(${table.group})`,
+                sql`lower(${table.originalFileName})`,
+            )
+            .where(sql`${table.temp} = false`),
+        // One sealed unique-path media per path in an app, ignoring case.
+        // The last guard against two seals racing for one path.
+        uniquePath: uniqueIndex("media_app_unique_path_idx")
+            .on(
+                table.appId,
+                sql`lower(${table.group})`,
+                sql`lower(${table.originalFileName})`,
+            )
+            .where(sql`${table.uniquePath} = true and ${table.temp} = false`),
     }),
 );
 

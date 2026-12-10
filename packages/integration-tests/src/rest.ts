@@ -339,6 +339,244 @@ export async function runIntegrationTests(
         log(`PASS upload and get ${label} (${access})`);
     }
 
+    /** A form-data upload with uniquePath into `folder`, expecting
+     * `status`. */
+    async function formUploadAt(
+        folder: string | null,
+        fileName: string,
+        status: number,
+        unique = true,
+    ): Promise<JsonObject> {
+        const form = new FormData();
+        if (folder !== null) form.set("group", folder);
+        if (unique) form.set("uniquePath", "true");
+        form.set(
+            "file",
+            new Blob([Uint8Array.from(png)], { type: "image/png" }),
+            fileName,
+        );
+        const response = await request(
+            url("media/create"),
+            {
+                method: "POST",
+                headers: { "x-medialit-apikey": apiKey! },
+                body: form,
+            },
+            status,
+        );
+        const body = object(await response.json());
+        return status === 200 ? track(body) : body;
+    }
+
+    /** Starts a tus upload with uniquePath into `folder`, expecting
+     * `status` from create. */
+    async function tusCreateAt(
+        folder: string | null,
+        fileName: string,
+        status: number,
+    ): Promise<string> {
+        const metadata: Record<string, string> = {
+            fileName,
+            mimeType: "image/png",
+            uniquePath: "true",
+        };
+        if (folder !== null) metadata.group = folder;
+        const response = await request(
+            url("media/create/resumable"),
+            {
+                method: "POST",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "Tus-Resumable": "1.0.0",
+                    "Upload-Length": String(png.length),
+                    "Upload-Metadata": Object.entries(metadata)
+                        .map(
+                            ([key, value]) =>
+                                `${key} ${Buffer.from(value).toString("base64")}`,
+                        )
+                        .join(","),
+                },
+            },
+            status,
+        );
+        return response.status === 201
+            ? text(response.headers.get("location"), "tus Location")
+            : await response.text();
+    }
+
+    /** Uploads the whole PNG to a tus upload and returns its media. */
+    async function tusFinish(location: string): Promise<JsonObject> {
+        const response = await request(
+            new URL(location, url("media/create/resumable")),
+            {
+                method: "PATCH",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "Tus-Resumable": "1.0.0",
+                    "content-type": "application/offset+octet-stream",
+                    "Upload-Offset": "0",
+                },
+                body: Uint8Array.from(png),
+            },
+            204,
+        );
+        return track(JSON.parse(text(response.headers.get("media"), "media")));
+    }
+
+    async function deleteRunMedia(mediaId: string): Promise<void> {
+        await api(
+            `media/delete/${encodeURIComponent(mediaId)}`,
+            undefined,
+            "DELETE",
+        );
+        pending.delete(mediaId);
+    }
+
+    async function sealRunMedia(media: JsonObject): Promise<JsonObject> {
+        return object(
+            await api(
+                `media/seal/${encodeURIComponent(text(media.mediaId, "mediaId"))}`,
+            ),
+        );
+    }
+
+    /** Unique paths (issue #306): with uniquePath, group is a folder and
+     * group + file name is unique per app among sealed media, ignoring
+     * case. The folder filter lists a folder and the ones below it. */
+    async function checkPaths(): Promise<void> {
+        const folder = `/${group}/Trips/2026`;
+        const storageBefore = (await stats()).storage;
+
+        // The group is normalized into a folder and keeps its case.
+        const first = await formUploadAt(
+            `${group}//Trips/2026/`,
+            "Beach.png",
+            200,
+        );
+        assert.equal(first.group, folder);
+        assert.equal(first.originalFileName, "Beach.png");
+        assert.equal(first.uniquePath, true);
+        const sealed = await sealRunMedia(first);
+        assert.equal(sealed.uniquePath, true);
+        assert.equal(sealed.group, folder);
+
+        // The same path in another case is taken: tus is refused at create,
+        // form-data once the file is in, and neither keeps anything.
+        const lower = folder.toLowerCase();
+        assert.match(
+            await tusCreateAt(lower, "BEACH.png", 409),
+            /already exists at path/,
+        );
+        const refused = await formUploadAt(lower, "BEACH.png", 409);
+        assert.match(text(refused.error, "error"), /already exists at path/);
+        assert.equal((await stats()).storage, storageBefore + png.length);
+        log("PASS path: kept on upload, and a taken path is refused (409)");
+
+        // Without uniquePath nothing changes: the same name is allowed.
+        const legacy = await formUploadAt(folder, "Beach.png", 200, false);
+        assert.equal(legacy.uniquePath, false);
+        await sealRunMedia(legacy);
+        await deleteRunMedia(text(legacy.mediaId, "mediaId"));
+        log("PASS path: uploads without uniquePath may share a name");
+
+        // A file uploaded with no group is at the root: it holds its name
+        // there against unique-path uploads with no group or group "/", and
+        // is listed in folder "/".
+        const rootName = `${group}-Root.png`;
+        const rootLegacy = await formUploadAt(null, rootName, 200, false);
+        assert.equal(rootLegacy.uniquePath, false);
+        await sealRunMedia(rootLegacy);
+        assert.match(
+            await tusCreateAt(null, rootName.toLowerCase(), 409),
+            /already exists at path "\//,
+        );
+        const rootRefused = await formUploadAt(
+            "/",
+            rootName.toUpperCase(),
+            409,
+        );
+        assert.match(
+            text(rootRefused.error, "error"),
+            /already exists at path/,
+        );
+        assert(
+            (await list({ folder: "/" })).some(
+                (media) => media.mediaId === rootLegacy.mediaId,
+            ),
+            "Media with no group must be listed in folder /",
+        );
+        await deleteRunMedia(text(rootLegacy.mediaId, "mediaId"));
+        const rootUnique = await formUploadAt(null, rootName, 200);
+        assert.equal(rootUnique.group, "/");
+        await sealRunMedia(rootUnique);
+        await deleteRunMedia(text(rootUnique.mediaId, "mediaId"));
+        log("PASS path: media with no group holds its name at the root");
+
+        // A bad folder or name is refused before anything is kept.
+        await formUploadAt(`${group}/../escape`, "a.png", 400);
+        await tusCreateAt(folder, "trailing.png.", 400);
+        await tusCreateAt(`${group}/bad:name`, "a.png", 400);
+        assert.equal((await stats()).storage, storageBefore + png.length);
+        log("PASS path: invalid folders and names are refused (400)");
+
+        // Two drafts may share a path; the second seal is refused (409)
+        // and its media stays temporary.
+        const tusDraft = await tusFinish(
+            await tusCreateAt(folder, "Race.png", 201),
+        );
+        assert.equal(tusDraft.uniquePath, true);
+        const formDraft = await formUploadAt(folder, "race.PNG", 200);
+        await sealRunMedia(tusDraft);
+        const conflict = await request(
+            url(
+                `media/seal/${encodeURIComponent(text(formDraft.mediaId, "mediaId"))}`,
+            ),
+            { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
+            409,
+        );
+        assert.match(
+            text(object(await conflict.json()).error, "error"),
+            /already exists at path/,
+        );
+        const stillDraft = object(
+            await api(
+                `media/get/${encodeURIComponent(text(formDraft.mediaId, "mediaId"))}`,
+            ),
+        );
+        await checkProcessing(stillDraft, "temp");
+        log(
+            "PASS path: the second seal at a path is refused and stays temporary",
+        );
+
+        // The folder filter ignores case, includes folders below and stops
+        // at folder boundaries.
+        const nested = await formUploadAt(`${folder}/Sub`, "deep.png", 200);
+        await sealRunMedia(nested);
+        const sibling = await formUploadAt(`${folder}-old`, "x.png", 200);
+        await sealRunMedia(sibling);
+        const listed = (await list({ folder: folder.toUpperCase() }))
+            .map((media) => media.mediaId)
+            .sort();
+        assert.deepEqual(
+            listed,
+            [first.mediaId, tusDraft.mediaId, nested.mediaId]
+                .map(String)
+                .sort(),
+        );
+        assert.deepEqual(await list({ folder: `/${group}/Nothing` }), []);
+        log("PASS path: list by folder, ignoring case");
+
+        // Deleting frees the path.
+        await deleteRunMedia(text(first.mediaId, "mediaId"));
+        const again = await formUploadAt(folder, "beach.png", 200);
+        await sealRunMedia(again);
+        for (const media of [again, tusDraft, formDraft, nested, sibling]) {
+            await deleteRunMedia(text(media.mediaId, "mediaId"));
+        }
+        assert.equal((await stats()).storage, storageBefore);
+        log("PASS path: deleting frees the path");
+    }
+
     /** The /settings/webhooks routes. A 400 means the URL was refused. */
     function webhookClient(): WebhookClient {
         async function call(action: string, body: JsonObject) {
@@ -510,6 +748,8 @@ export async function runIntegrationTests(
             log(`PASS delete ${mediaId} and storage increment`);
         }
         assert.deepEqual(await list({ group }), []);
+
+        await checkPaths();
 
         await checkWebhooks(webhookClient(), group, log);
     } catch (error) {

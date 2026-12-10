@@ -484,6 +484,70 @@ export async function runCliIntegrationTests(
         await checkTotals(0, 0);
         log("PASS rm and restored storage/count totals");
 
+        // Unique paths (issue #306).
+        const pathed = (await json([
+            "upload",
+            await writeImage(`${group}-sea.png`),
+            "--path",
+            `${group}/Trips/Sea.png`,
+        ])) as JsonObject[];
+        assert.equal(pathed.length, 1);
+        assert.equal(pathed[0].group, `/${group}/Trips`);
+        assert.equal(pathed[0].originalFileName, "Sea.png");
+        assert.equal(pathed[0].uniquePath, true);
+        const dirNames = [`${group}-c.png`, `${group}-d.png`];
+        const dirUploads = (await json([
+            "upload",
+            await writeImage(dirNames[0]),
+            await writeImage(dirNames[1]),
+            "--dir",
+            `${group}/trips/`,
+        ])) as JsonObject[];
+        assert.deepEqual(
+            dirUploads.map(
+                (media) => `${media.group}/${media.originalFileName}`,
+            ),
+            dirNames.map((name) => `/${group}/trips/${name}`),
+        );
+        const pathIds = [...pathed, ...dirUploads].map((media) =>
+            text(media.mediaId, "mediaId"),
+        );
+        pathIds.forEach((id) => pending.add(id));
+        await fails(
+            [
+                "upload",
+                await writeImage(`${group}-again.png`),
+                "--path",
+                `/${group}/TRIPS/sea.png`,
+            ],
+            /already exists at path/,
+        );
+        await fails(
+            [
+                "upload",
+                await writeImage(`${group}-e.png`),
+                await writeImage(`${group}-f.png`),
+                "--path",
+                `${group}/x.png`,
+            ],
+            /--path names one file/,
+        );
+        assert.deepEqual(
+            ((await json(["ls", "--dir", `${group}/TRIPS`])) as JsonObject[])
+                .map((media) => media.mediaId)
+                .sort(),
+            [...pathIds].sort(),
+        );
+        const pathTable = (await ok(["ls", "--dir", `/${group}`])).stdout;
+        assert.match(pathTable, new RegExp(`/${group}/Trips/Sea\\.png`));
+        await checkTotals(png.length * 3, 3);
+        for (const id of pathIds) {
+            await json(withId("rm", id));
+            pending.delete(id);
+        }
+        await checkTotals(0, 0);
+        log("PASS upload --path and --dir, a taken path is refused, ls --dir");
+
         await fails(["webhooks"], /Usage: medialit webhooks/);
         await fails(["webhooks", "frobnicate"], /Unknown webhooks command/);
         await fails(["webhooks", "create"], /Pass the endpoint's URL/);

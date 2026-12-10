@@ -43,6 +43,7 @@ Uploads are temporary until your backend seals them with `medialit.seal(mediaId)
 | `access`            | `"public" \| "private"`                               | Defaults to `private`.                                       |
 | `caption`           | `string`                                              |                                                              |
 | `fileName`          | `string`                                              | Required for a `Blob` that is not a `File`.                  |
+| `uniquePath`        | `boolean`                                             | Unique path: the signature's group is the folder.            |
 | `chunkSize`         | `number`                                              | Bytes per request. Defaults to 48 MiB.                       |
 | `retryDelays`       | `number[]`                                            | Milliseconds before each retry.                              |
 | `resume`            | `boolean`                                             | Defaults to `true`.                                          |

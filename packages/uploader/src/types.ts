@@ -17,6 +17,8 @@ export interface UploadedMedia {
     /** SHA-256 of the file's bytes, lowercase hex. Null when the server
      * hashes it in the background; missing on older servers. */
     sha256?: string | null;
+    /** Uploaded with `uniquePath`. Missing on older servers. */
+    uniquePath?: boolean;
     access: Access;
     /** Signed URL until the media is sealed and public. */
     file: string;
@@ -54,6 +56,10 @@ export interface UploadFileOptions extends SignatureOptions {
     /** Defaults to `private`. */
     access?: Access;
     caption?: string;
+    /** Keep the file at a unique path: the signature's group is its folder,
+     * such as `/photos/2026`, and the file name its name. An upload to a
+     * path a sealed file already has fails with a 409. */
+    uniquePath?: boolean;
     /** Required for a `Blob` that is not a `File`, and for a Node.js stream. */
     fileName?: string;
     /** Defaults to the `Blob`'s type. */

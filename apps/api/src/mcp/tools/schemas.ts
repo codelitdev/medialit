@@ -17,6 +17,11 @@ export const mediaSchema = z.object({
         .describe(
             "SHA-256 of the main file, lowercase hex. Null until it is known",
         ),
+    uniquePath: z
+        .boolean()
+        .describe(
+            "Uploaded with uniquePath: no other sealed file in the app has the same group and originalFileName, ignoring case",
+        ),
     access: accessSchema,
     file: z.string(),
     thumbnail: z.string().optional(),

@@ -228,6 +228,32 @@ describe("uploadFile", () => {
         assert.strictEqual(patches.length, 1);
     });
 
+    test("asks for a unique path and fails at once when it is taken", async () => {
+        const taken =
+            'A file already exists at path "/a/hello.txt" in this app. Delete it first or upload to another path.';
+        server.rejectCreate = { status: 409, body: taken };
+        await assert.rejects(
+            uploadFile(fileOf("hello"), {
+                ...signature(),
+                fileName: "hello.txt",
+                uniquePath: true,
+                // Would retry three times if a 409 here were retryable.
+                retryDelays: [0, 0, 0],
+                resume: false,
+            }),
+            (err: unknown) =>
+                err instanceof MediaLitUploadError &&
+                err.status === 409 &&
+                err.message === taken,
+        );
+        const creates = server.requests.filter((r) => r.method === "POST");
+        assert.strictEqual(creates.length, 1);
+        assert.strictEqual(
+            decodeMetadata(creates[0].headers["upload-metadata"]).uniquePath,
+            "true",
+        );
+    });
+
     test("rejects with MediaLit's message when it refuses the upload", async () => {
         server.rejectCreate = { status: 403, body: "File size exceeds limit" };
         await assert.rejects(
@@ -337,6 +363,15 @@ describe("shouldRetryUpload", () => {
         for (const status of [408, 409, 423, 429, 500, 502, 503]) {
             assert.strictEqual(shouldRetryUpload(withStatus(status)), true);
         }
+    });
+
+    test("retries an offset conflict but not a taken path", () => {
+        const conflict = (method: string) => ({
+            originalRequest: { getMethod: () => method },
+            originalResponse: { getStatus: () => 409 },
+        });
+        assert.strictEqual(shouldRetryUpload(conflict("PATCH")), true);
+        assert.strictEqual(shouldRetryUpload(conflict("POST")), false);
     });
 
     test("does not retry other client errors", () => {

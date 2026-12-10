@@ -43,6 +43,10 @@ import {
     getMediaRowForHashing,
     listMediaMissingSha256,
     setMissingMediaSha256,
+    claimSeal,
+    commitSeal,
+    findSealedMediaIdAtPath,
+    isPathTakenViolation,
 } from "./repository.js";
 import { sealForTests } from "./test-records.js";
 import { createApiKey, getApiKeyBySecret } from "../apikey/queries.js";
@@ -499,6 +503,241 @@ describe("media hashes", () => {
         assert.ok(!ids.includes(queued.rowId));
         assert.equal(listed.length, 1);
         assert.equal(await countMediaHashJobsInFlight(), 1);
+    });
+});
+
+describe("media paths", () => {
+    async function owner() {
+        const user = await account();
+        const [app] = await listApps(user.id);
+        return { userId: user.id, appId: app.id };
+    }
+    async function media(
+        ids: { userId: string; appId: string },
+        mediaId: string,
+        at: { group?: string; name?: string; unique?: boolean },
+        temp: boolean,
+    ) {
+        return await createMediaRecord({
+            fileName: "main.png",
+            mediaId,
+            userId: ids.userId,
+            appId: ids.appId,
+            originalFileName: at.name ?? `${mediaId}.png`,
+            group: at.group,
+            mimeType: "image/png",
+            size: 10,
+            thumbnailGenerated: false,
+            accessControl: "private",
+            temp,
+            uniquePath: at.unique ?? false,
+        });
+    }
+    async function seal(rowId: string): Promise<string> {
+        const [row] = await getDb()
+            .select()
+            .from(schema.media)
+            .where(eq(schema.media.id, rowId));
+        const token = `seal-${rowId}`;
+        const claim = await claimSeal({
+            userId: row.userId,
+            appId: row.appId,
+            mediaId: row.mediaId,
+            token,
+            claimMs: 60_000,
+        });
+        assert.equal(claim.status, "claimed");
+        return await commitSeal({
+            mediaRowId: rowId,
+            token,
+            processingStatus: "ready",
+            metadata: null,
+            inTransaction: async () => {},
+        });
+    }
+
+    test("finds the sealed media at a path ignoring case, flagged or not", async () => {
+        const ids = await owner();
+        const beach = { group: "/Trips/2026", name: "Beach.jpg" };
+        await media(ids, "path-legacy", beach, false);
+        await media(
+            ids,
+            "path-temp",
+            { group: "/drafts", name: "a.jpg", unique: true },
+            true,
+        );
+
+        assert.equal(
+            await findSealedMediaIdAtPath({
+                appId: ids.appId,
+                folder: "/trips/2026",
+                fileName: "beach.JPG",
+            }),
+            "path-legacy",
+            "a file uploaded without uniquePath still occupies its path",
+        );
+        assert.equal(
+            await findSealedMediaIdAtPath({
+                appId: ids.appId,
+                folder: "/drafts",
+                fileName: "a.jpg",
+            }),
+            null,
+            "a temporary upload doesn't hold its path",
+        );
+        // Another app's paths are its own.
+        const other = await owner();
+        assert.equal(
+            await findSealedMediaIdAtPath({
+                appId: other.appId,
+                folder: "/Trips/2026",
+                fileName: "Beach.jpg",
+            }),
+            null,
+        );
+    });
+
+    test("media with no group holds its name at the root", async () => {
+        const ids = await owner();
+        await media(ids, "root-null", { name: "Photo.jpg" }, false);
+        await media(ids, "root-empty", { group: "", name: "notes.txt" }, false);
+        await media(ids, "root-slash", { group: "/", name: "a.png" }, false);
+        await media(
+            ids,
+            "root-label",
+            { group: "avatars", name: "b.png" },
+            false,
+        );
+        const at = (fileName: string) =>
+            findSealedMediaIdAtPath({
+                appId: ids.appId,
+                folder: "/",
+                fileName,
+            });
+        assert.equal(await at("photo.JPG"), "root-null");
+        assert.equal(await at("notes.txt"), "root-empty");
+        assert.equal(await at("A.png"), "root-slash");
+        assert.equal(await at("b.png"), null, "a label group isn't the root");
+        // And a unique-path draft named like one of them can't be sealed.
+        const draft = await media(
+            ids,
+            "root-draft",
+            { group: "/", name: "PHOTO.jpg", unique: true },
+            true,
+        );
+        assert.equal(await seal(draft.id), "path_taken");
+    });
+
+    test("the unique index refuses a second unique-path media at a path", async () => {
+        const ids = await owner();
+        await media(
+            ids,
+            "path-unique-a",
+            { group: "/a", name: "b.png", unique: true },
+            false,
+        );
+        await assert.rejects(
+            media(
+                ids,
+                "path-unique-b",
+                { group: "/A", name: "B.PNG", unique: true },
+                false,
+            ),
+            (err: unknown) => isPathTakenViolation(err),
+        );
+        // Uploads without uniquePath, and temporary uploads, may share it.
+        await media(
+            ids,
+            "path-legacy-1",
+            { group: "/a", name: "b.png" },
+            false,
+        );
+        await media(
+            ids,
+            "path-legacy-2",
+            { group: "/a", name: "b.png" },
+            false,
+        );
+        await media(
+            ids,
+            "path-temp-1",
+            { group: "/a", name: "b.png", unique: true },
+            true,
+        );
+        await media(
+            ids,
+            "path-temp-2",
+            { group: "/a", name: "b.png", unique: true },
+            true,
+        );
+    });
+
+    test("the second seal at a path is refused and stays temporary", async () => {
+        const ids = await owner();
+        const first = await media(
+            ids,
+            "path-seal-1",
+            { group: "/x", name: "y.png", unique: true },
+            true,
+        );
+        const second = await media(
+            ids,
+            "path-seal-2",
+            { group: "/X", name: "Y.png", unique: true },
+            true,
+        );
+        assert.equal(await seal(first.id), "committed");
+        assert.equal(await seal(second.id), "path_taken");
+        const [row] = await getDb()
+            .select({ temp: schema.media.temp })
+            .from(schema.media)
+            .where(eq(schema.media.id, second.id));
+        assert.equal(row.temp, true);
+    });
+
+    test("a unique-path seal is refused next to a file uploaded without it", async () => {
+        const ids = await owner();
+        await media(ids, "path-old", { group: "/docs", name: "a.pdf" }, false);
+        const draft = await media(
+            ids,
+            "path-new",
+            { group: "/Docs", name: "A.pdf", unique: true },
+            true,
+        );
+        assert.equal(await seal(draft.id), "path_taken");
+    });
+
+    test("lists and counts by folder, ignoring case, on folder boundaries", async () => {
+        const ids = await owner();
+        await media(ids, "folder-1", { group: "/Trips/2026" }, false);
+        await media(ids, "folder-2", { group: "/trips/2026/sub" }, false);
+        await media(ids, "folder-3", { group: "/trips/2025" }, false);
+        await media(ids, "folder-4", { group: "/trips/2026-old" }, false);
+        await media(ids, "folder-5", { group: "/trips_2026" }, false);
+        await media(ids, "folder-6", { group: "avatars" }, false);
+        await media(ids, "folder-7", {}, false);
+
+        const listed = async (folder: string) =>
+            (await listMedia({ ...ids, folder, recordsPerPage: 50 }))
+                .map((row) => row.mediaId)
+                .sort();
+        assert.deepEqual(await listed("/TRIPS/2026"), ["folder-1", "folder-2"]);
+        // `_` and `%` are matched literally.
+        assert.deepEqual(await listed("/trips_2026"), ["folder-5"]);
+        await media(ids, "folder-8", { group: "" }, false);
+        // Media with no group is at the root; a group that isn't a path
+        // ("avatars") is in no folder.
+        assert.deepEqual(await listed("/"), [
+            "folder-1",
+            "folder-2",
+            "folder-3",
+            "folder-4",
+            "folder-5",
+            "folder-7",
+            "folder-8",
+        ]);
+        assert.equal(await countMedia({ ...ids, folder: "/" }), 7);
+        assert.equal(await countMedia({ ...ids, folder: "/trips" }), 4);
     });
 });
 

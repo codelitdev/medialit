@@ -8,6 +8,7 @@ import type { MedialitMcpTool } from "../context";
 import { medialitTool } from "../tool";
 import { notFound, toolError } from "./errors";
 import { SEAL_IN_PROGRESS } from "../../media/seal";
+import { normalizeFolderFilter, PathTakenError } from "../../media/media-path";
 import {
     mediaListSchema,
     mediaSchema,
@@ -21,7 +22,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
         title: "List media",
         risk: "read",
         description:
-            "Returns a paginated list of media items. Optionally filter by access level (public or private), group label, or SHA-256 of the file (to check whether a file is already uploaded).",
+            "Returns a paginated list of media items. Optionally filter by access level (public or private), group label, folder (such as /photos, which includes the folders below it), or SHA-256 of the file (to check whether a file is already uploaded).",
         inputSchema: z.object({
             page: z
                 .number()
@@ -45,6 +46,13 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 .regex(/^[0-9a-fA-F]{64}$/)
                 .optional()
                 .describe("Filter by the SHA-256 of the file, in hex"),
+            folder: z
+                .string()
+                .max(1024)
+                .optional()
+                .describe(
+                    "Only files whose group is this folder or below it, such as /photos for /photos and /photos/2026, ignoring case",
+                ),
         }),
         outputSchema: mediaListSchema,
         annotations: { idempotentHint: true },
@@ -57,6 +65,10 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 group: args.group,
                 recordsPerPage: args.limit || 10,
                 sha256: args.sha256?.toLowerCase(),
+                folder:
+                    args.folder === undefined
+                        ? undefined
+                        : normalizeFolderFilter(args.folder),
             });
             return { mediaItems };
         },
@@ -181,6 +193,12 @@ export const mediaTools = (): MedialitMcpTool[] => [
                     return toolError("forbidden", {
                         reason: "not_enough_storage",
                         message: NOT_ENOUGH_STORAGE,
+                    });
+                }
+                if (error instanceof PathTakenError) {
+                    return toolError("conflict", {
+                        reason: "path_taken",
+                        message: error.message,
                     });
                 }
                 if (message === SEAL_IN_PROGRESS) {

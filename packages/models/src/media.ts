@@ -11,6 +11,10 @@ export interface Media {
     /** SHA-256 of the main file's bytes, lowercase hex. Null until it is
      * known; missing on older servers. */
     sha256?: string | null;
+    /** Uploaded with `uniquePath`: no other sealed file in the app has the
+     * same group and originalFileName, ignoring case. Missing on older
+     * servers. */
+    uniquePath?: boolean;
     thumbnailGenerated: boolean;
     accessControl: AccessControl;
     group?: string;

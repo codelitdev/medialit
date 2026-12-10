@@ -1004,6 +1004,19 @@
                             }
                         }
                     },
+                    "409": {
+                        "description": "Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "content": {
@@ -1052,6 +1065,11 @@
                                     },
                                     "group": {
                                         "type": "string"
+                                    },
+                                    "uniquePath": {
+                                        "type": "string",
+                                        "enum": ["true", "false"],
+                                        "description": "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case."
                                     }
                                 },
                                 "required": ["file"]
@@ -1463,6 +1481,19 @@
                             }
                         }
                     },
+                    "409": {
+                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case). The media stays temporary.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "content": {
@@ -1671,6 +1702,10 @@
                         "nullable": true,
                         "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
                     },
+                    "uniquePath": {
+                        "type": "boolean",
+                        "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                    },
                     "access": {
                         "type": "string",
                         "enum": ["public", "private"]
@@ -1820,6 +1855,7 @@
                     "mimeType",
                     "size",
                     "sha256",
+                    "uniquePath",
                     "access",
                     "file",
                     "processing",
@@ -1849,6 +1885,10 @@
                         "nullable": true,
                         "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
                     },
+                    "uniquePath": {
+                        "type": "boolean",
+                        "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                    },
                     "access": {
                         "type": "string",
                         "enum": ["public", "private"]
@@ -1873,6 +1913,7 @@
                     "mimeType",
                     "size",
                     "sha256",
+                    "uniquePath",
                     "access",
                     "createdAt"
                 ],
@@ -1952,6 +1993,11 @@
                     },
                     "group": {
                         "type": "string"
+                    },
+                    "uniquePath": {
+                        "type": "string",
+                        "enum": ["true", "false", "1", "0"],
+                        "description": "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case."
                     }
                 },
                 "additionalProperties": false
@@ -1981,6 +2027,11 @@
                         "minLength": 64,
                         "maxLength": 64,
                         "description": "Only media whose main file has this SHA-256 (hex), for example to check whether a file is already uploaded"
+                    },
+                    "folder": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`."
                     }
                 },
                 "additionalProperties": false

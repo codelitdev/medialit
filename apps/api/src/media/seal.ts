@@ -52,9 +52,11 @@ import {
     withOverride,
 } from "./processing-plan";
 import { recordWebpBusy } from "../operations/checks";
+import { PathTakenError, joinPath } from "./media-path";
 import {
     claimSeal,
     commitSeal,
+    findSealedMediaIdAtPath,
     getMediaSettingsRecord,
     isBackgroundDerivative,
     releaseSealClaim,
@@ -137,11 +139,27 @@ type SealResult = {
 };
 
 /** A seal failure as a fixed class, for the `seal failed` log line. */
+/** The folder, name and path of a media that asked for a unique path. */
+function uniquePathOf(media: {
+    uniquePath?: boolean;
+    group?: string | null;
+    originalFileName: string;
+}): { folder: string; fileName: string; path: string } | undefined {
+    if (!media.uniquePath) return undefined;
+    const folder = media.group || "/";
+    return {
+        folder,
+        fileName: media.originalFileName,
+        path: joinPath(folder, media.originalFileName),
+    };
+}
+
 function sealFailureReason(err: unknown): string {
     const message = err instanceof Error ? err.message : "";
     if (message === SEAL_IN_PROGRESS) return "timeout";
     if (message === "Media not found") return "media_gone";
     if (message === NOT_ENOUGH_STORAGE) return "not_enough_storage";
+    if (err instanceof PathTakenError) return "path_taken";
     if (err instanceof ClaimLost) return "claim_lost";
     return "storage";
 }
@@ -178,6 +196,18 @@ async function sealOrWait(input: SealInput, startedAt: number): Promise<void> {
     const media = await getMedia({ userId, appId, mediaId });
     if (!media) throw new Error("Media not found");
     if (!media.temp) return;
+    // Checked before any copy; the commit checks again for a race.
+    const unique = uniquePathOf(media);
+    if (
+        unique &&
+        (await findSealedMediaIdAtPath({
+            appId,
+            folder: unique.folder,
+            fileName: unique.fileName,
+        }))
+    ) {
+        throw new PathTakenError(unique.path);
+    }
 
     // The total already includes this unsealed upload. Over the limit means
     // uploads raced past the check at upload time.
@@ -425,6 +455,13 @@ async function runSeal(
                 : undefined,
             inTransaction: (tx, id) => afterSealCommit(tx, id, planned),
         });
+        if (committed === "path_taken") {
+            // Nothing else can commit this media while the claim is ours,
+            // so the final keys this attempt wrote are no one's.
+            await deleteQuietly(finalKeys, mediaId);
+            finalKeys.length = 0;
+            throw new PathTakenError(uniquePathOf(media)?.path ?? "");
+        }
         if (committed !== "committed") {
             lost = true;
             throw committed === "missing" ? new MediaGone() : new ClaimLost();
