@@ -70,11 +70,15 @@ Unlike the API and the MCP server, the CLI [seals](/docs/concepts#temporary-uplo
 
 Large files are sent in chunks and retried if the connection drops.
 
+`--path` and `--dir` give files a [unique path](/docs/concepts#unique-paths). `--path /photos/beach.jpg` uploads one file as `beach.jpg` in the group `/photos`; to upload several into a folder, use `--dir /photos`. Uploading to a path where a file already is fails until you delete that file. Neither can be combined with `--group`.
+
 <TypeTable
 type={{
     "--public": { type: "flag", description: "Anyone with the link can open the file." },
     "--caption <text>": { type: "string", description: "Stored with every file in this upload." },
     "--group <name>": { type: "string", description: "Puts the files in a group." },
+    "--path <path>": { type: "string", description: "Stores one file at this unique path, such as /photos/beach.jpg." },
+    "--dir <folder>": { type: "string", description: "Stores each file at <folder>/<file name>, as unique paths." },
     "--temp": { type: "flag", description: "Don't seal the files." },
   }}
 />
@@ -85,6 +89,7 @@ type={{
 medialit ls                    # newest first, 20 at a time
 medialit ls --public --page 2
 medialit ls --group invoices
+medialit ls --dir /photos       # a folder and the folders below it
 medialit get <id>              # prints the URL, a fresh one for private files
 medialit seal <id>
 medialit rm <id>

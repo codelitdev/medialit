@@ -42,6 +42,7 @@ export default async function finalizeUpload(
             group: metadata.group,
             signature,
             hash: takeTusHash(uploadId),
+            uniquePath: metadata.uniquePath,
         });
         await markTusUploadComplete(uploadId);
     } finally {

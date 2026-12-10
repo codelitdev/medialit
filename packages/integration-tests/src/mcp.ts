@@ -10,6 +10,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import {
+    fetchWithRateLimit,
     checkProcessing,
     checkWebhooks,
     generatePng,
@@ -88,13 +89,15 @@ class McpClient {
             headers.set("mcp-protocol-version", this.protocolVersion);
         }
 
-        const response = await fetch(this.endpoint, {
+        // A deployed server limits MCP requests per minute; wait out a 429
+        // as the REST suite does.
+        const response = await fetchWithRateLimit(this.endpoint, () => ({
             method: "POST",
             headers,
             body: JSON.stringify(message),
             redirect: "error",
             signal: AbortSignal.timeout(30_000),
-        });
+        }));
         assert.equal(
             response.headers.get("mcp-session-id"),
             null,
@@ -629,6 +632,91 @@ export async function runMcpIntegrationTests(
         assert.deepEqual(await list(group), []);
         await checkTotals(0, 0);
         log("PASS delete_media and restored storage/count totals");
+
+        // Unique paths (issue #306): with uniquePath, group is a folder and
+        // group + file name is unique per app among sealed media, ignoring
+        // case.
+        const folder = `/${group}/Docs`;
+        const uploadAt = (at: string, fileName: string) =>
+            client.callToolResult("upload_media", {
+                fileBase64: png.toString("base64"),
+                fileName,
+                mimeType: "image/png",
+                group: at,
+                uniquePath: true,
+            });
+        const toolErrorOf = (result: JsonObject) => {
+            assert.equal(result.isError, true, "expected a tool error");
+            const content = object(result.structuredContent, "tool error");
+            return {
+                code: content.code,
+                reason: object(content.details ?? {}, "details").reason,
+            };
+        };
+        const pathed = object(
+            (await uploadAt(`${folder}/`, "A.png")).structuredContent,
+            "upload_media",
+        );
+        const pathedId = text(pathed.mediaId, "mediaId");
+        pending.add(pathedId);
+        assert.equal(pathed.uniquePath, true);
+        assert.equal(pathed.group, folder);
+        const pathedSealed = await client.callTool("seal_media", {
+            mediaId: pathedId,
+            confirm: true,
+        });
+        assert.equal(pathedSealed.uniquePath, true);
+        assert.deepEqual(
+            toolErrorOf(await uploadAt(folder.toLowerCase(), "a.PNG")),
+            { code: "conflict", reason: "path_taken" },
+        );
+        assert.deepEqual(toolErrorOf(await uploadAt(folder, "bad?.png")), {
+            code: "validation_failed",
+            reason: "invalid_path",
+        });
+        const drafts: string[] = [];
+        for (const fileName of ["B.png", "b.png"]) {
+            const draft = object(
+                (await uploadAt(folder, fileName)).structuredContent,
+                "upload_media",
+            );
+            drafts.push(text(draft.mediaId, "mediaId"));
+            pending.add(drafts[drafts.length - 1]);
+        }
+        await client.callTool("seal_media", {
+            mediaId: drafts[0],
+            confirm: true,
+        });
+        assert.deepEqual(
+            toolErrorOf(
+                await client.callToolResult("seal_media", {
+                    mediaId: drafts[1],
+                    confirm: true,
+                }),
+            ),
+            { code: "conflict", reason: "path_taken" },
+        );
+        const byFolder = await client.callTool("list_media", {
+            folder: folder.toUpperCase(),
+        });
+        assert.deepEqual(
+            (byFolder.mediaItems as JsonObject[])
+                .map((item) => String(item.mediaId))
+                .sort(),
+            [pathedId, drafts[0]].sort(),
+            "list_media filtered by folder",
+        );
+        for (const id of [pathedId, ...drafts]) {
+            await client.callTool("delete_media", {
+                mediaId: id,
+                confirm: true,
+            });
+            pending.delete(id);
+        }
+        await checkTotals(0, 0);
+        log(
+            "PASS upload_media and seal_media unique paths: kept, taken paths refused, list_media by folder",
+        );
 
         const deleteWebhookTool = object(
             listedTools.tools.find(

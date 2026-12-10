@@ -121,6 +121,9 @@ export type MediaRecord = {
     metadata?: MediaMetadata;
     /** SHA-256 of the main file, lowercase hex; null until known. */
     sha256: string | null;
+    /** The upload asked for a unique path: `group` is its folder and
+     * `originalFileName` its name. */
+    uniquePath: boolean;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -174,6 +177,9 @@ export type TusMetadata = {
     accessControl: string;
     caption?: string;
     group?: string;
+    /** The upload asked for a unique path; group and fileName are
+     * normalized. */
+    uniquePath?: boolean;
 };
 
 export type TusUploadRecord = {
@@ -260,6 +266,7 @@ function mapMedia(row: typeof media.$inferSelect): MediaRecord {
         processingError: row.processingError || undefined,
         metadata: row.metadata ?? undefined,
         sha256: row.sha256 ?? null,
+        uniquePath: row.uniquePath,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     };
@@ -852,6 +859,66 @@ function mediaKindCondition(kind: MediaKind): SQL {
     return sql`(not (${isImage}) and not (${isVideo}) and not (${namesPdf}))`;
 }
 
+/* Media with no group, uploaded before unique paths or without one, sit at
+   the root: a missing or empty group is the folder `/`. Written against
+   `lower(group)` so the path lookup index serves it. */
+const groupIsRoot = sql`(lower(${media.group}) is null or lower(${media.group}) in ('', '/'))`;
+
+/* Media in `folder` or below it, ignoring case. `/` is every media whose
+   group is a folder, and every media with no group. */
+function folderCondition(folder: string): SQL {
+    if (folder === "/") {
+        return sql`(lower(${media.group}) is null or lower(${media.group}) = '' or ${media.group} like '/%')`;
+    }
+    return sql`(lower(${media.group}) = lower(${folder}) or lower(${media.group}) like lower(${`${escapeLike(folder)}/%`}))`;
+}
+
+/** The ID of the sealed media in the app at `folder` + `fileName`,
+ * ignoring case and whether or not it asked for a unique path, or null.
+ * Media with no group count as being at `/`.
+ * `exceptRowId` leaves out the media being sealed. */
+export async function findSealedMediaIdAtPath(
+    input: {
+        appId: string;
+        folder: string;
+        fileName: string;
+        exceptRowId?: string;
+    },
+    db: Pick<AppDb, "select"> = getDb(),
+): Promise<string | null> {
+    const filters = [
+        eq(media.appId, input.appId),
+        eq(media.temp, false),
+        input.folder === "/"
+            ? groupIsRoot
+            : sql`lower(${media.group}) = lower(${input.folder})`,
+        sql`lower(${media.originalFileName}) = lower(${input.fileName})`,
+    ];
+    if (input.exceptRowId) filters.push(ne(media.id, input.exceptRowId));
+    const [row] = await db
+        .select({ mediaId: media.mediaId })
+        .from(media)
+        .where(and(...filters))
+        .limit(1);
+    return row?.mediaId ?? null;
+}
+
+/** True for the error Postgres raises when a sealed unique-path media takes
+ * a path another one in the app already has. */
+export function isPathTakenViolation(err: unknown): boolean {
+    let current: any = err;
+    for (let depth = 0; current && depth < 5; depth++) {
+        if (
+            current.code === "23505" &&
+            current.constraint === "media_app_unique_path_idx"
+        ) {
+            return true;
+        }
+        current = current.cause;
+    }
+    return false;
+}
+
 export async function createMediaRecord(
     input: Omit<
         MediaRecord,
@@ -862,9 +929,11 @@ export async function createMediaRecord(
         | "processingStatus"
         | "processingError"
         | "sha256"
+        | "uniquePath"
     > & {
         id?: string;
         sha256?: string | null;
+        uniquePath?: boolean;
         createdAt?: Date;
         processingStatus?: ProcessingStatus;
     },
@@ -888,6 +957,7 @@ export async function createMediaRecord(
             caption: input.caption,
             temp: input.temp,
             sha256: input.sha256 ?? null,
+            uniquePath: input.uniquePath ?? false,
             ...(input.processingStatus
                 ? { processingStatus: input.processingStatus }
                 : {}),
@@ -928,6 +998,8 @@ export async function countMedia(input: {
     search?: string;
     kind?: MediaKind;
     sha256?: string;
+    /** Normalized folder; matches it and everything below, ignoring case. */
+    folder?: string;
 }): Promise<number> {
     const db = getDb();
     const filters = [
@@ -949,6 +1021,7 @@ export async function countMedia(input: {
     }
     if (input.kind) filters.push(mediaKindCondition(input.kind));
     if (input.sha256) filters.push(eq(media.sha256, input.sha256));
+    if (input.folder) filters.push(folderCondition(input.folder));
     const [row] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(media)
@@ -966,6 +1039,8 @@ export async function listMedia(input: {
     search?: string;
     kind?: MediaKind;
     sha256?: string;
+    /** Normalized folder; matches it and everything below, ignoring case. */
+    folder?: string;
     sort?: "newest" | "oldest" | "name" | "largest";
 }): Promise<MediaRecord[]> {
     const db = getDb();
@@ -990,6 +1065,7 @@ export async function listMedia(input: {
     }
     if (input.kind) filters.push(mediaKindCondition(input.kind));
     if (input.sha256) filters.push(eq(media.sha256, input.sha256));
+    if (input.folder) filters.push(folderCondition(input.folder));
     const orderBy =
         input.sort === "oldest"
             ? asc(media.createdAt)
@@ -1242,15 +1318,49 @@ export async function commitSeal(input: {
     /** Read before the commit (D2); null when it couldn't be read. */
     metadata: MediaMetadata | null;
     inTransaction: (tx: Executor, mediaRowId: string) => Promise<void>;
-}): Promise<"committed" | "lost" | "missing"> {
+}): Promise<"committed" | "lost" | "missing" | "path_taken"> {
+    try {
+        return await commitSealTransaction(input);
+    } catch (err) {
+        // Two seals of different media at one path committed at once.
+        if (isPathTakenViolation(err)) return "path_taken";
+        throw err;
+    }
+}
+
+async function commitSealTransaction(
+    input: Parameters<typeof commitSeal>[0],
+): Promise<"committed" | "lost" | "missing" | "path_taken"> {
     return await getDb().transaction(async (tx) => {
         const [row] = await tx
-            .select({ sealClaim: media.sealClaim, temp: media.temp })
+            .select({
+                sealClaim: media.sealClaim,
+                temp: media.temp,
+                appId: media.appId,
+                uniquePath: media.uniquePath,
+                group: media.group,
+                originalFileName: media.originalFileName,
+            })
             .from(media)
             .where(eq(media.id, input.mediaRowId))
             .for("update");
         if (!row) return "missing";
         if (!row.temp || row.sealClaim !== input.token) return "lost";
+        // The unique index refuses a race that this check misses.
+        if (
+            row.uniquePath &&
+            (await findSealedMediaIdAtPath(
+                {
+                    appId: row.appId,
+                    folder: row.group ?? "/",
+                    fileName: row.originalFileName,
+                    exceptRowId: input.mediaRowId,
+                },
+                tx,
+            ))
+        ) {
+            return "path_taken";
+        }
         await tx
             .update(media)
             .set({
@@ -1321,6 +1431,12 @@ export async function completeUploadingMediaRecord(input: {
     size: number;
     /** Hashed while the upload streamed; null when it wasn't. */
     sha256?: string | null;
+    /** The upload asked for a unique path. Its group and originalFileName
+     * are normalized and checked again at seal. */
+    uniquePath?: boolean;
+    /** Replaces the name given when the upload started (a unique path's
+     * normalized name). */
+    originalFileName?: string;
     thumbnailGenerated: boolean;
     /** The thumbnail's size, recorded as its `thumbnail` derivative. */
     thumbnailSize?: number;
@@ -1336,6 +1452,10 @@ export async function completeUploadingMediaRecord(input: {
                 mimeType: input.mimeType,
                 size: input.size,
                 sha256: input.sha256 ?? null,
+                uniquePath: input.uniquePath ?? false,
+                ...(input.originalFileName
+                    ? { originalFileName: input.originalFileName }
+                    : {}),
                 thumbnailGenerated: input.thumbnailGenerated,
                 accessControl: input.accessControl,
                 group: input.group ?? null,

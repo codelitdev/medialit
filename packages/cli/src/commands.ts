@@ -24,6 +24,8 @@ export interface Flags {
     private?: boolean;
     caption?: string;
     group?: string;
+    path?: string;
+    dir?: string;
     temp?: boolean;
     page?: string;
     limit?: string;
@@ -166,6 +168,22 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
         );
     }
     if (!paths.length) throw new Error("Pass at least one file to upload.");
+    if (flags.path !== undefined && flags.dir !== undefined) {
+        throw new Error("Pass --path or --dir, not both.");
+    }
+    if (flags.path !== undefined && paths.length > 1) {
+        throw new Error(
+            "--path names one file. To upload several into a folder, use --dir.",
+        );
+    }
+    if (
+        flags.group !== undefined &&
+        (flags.path !== undefined || flags.dir !== undefined)
+    ) {
+        throw new Error(
+            "--path and --dir set the files' group. Leave out --group.",
+        );
+    }
     const { client, endpoint } = await getClient(flags.endpoint);
     const results: UploadedMedia[] = [];
 
@@ -173,16 +191,18 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
         const info = await stat(path).catch(() => null);
         if (!info?.isFile()) throw new Error(`${path} is not a file`);
 
-        const fileName = basename(path);
+        const target = uploadTarget(basename(path), flags);
+        const fileName = target.fileName;
         const media = await uploadFile(createReadStream(path), {
             getSignature: async () => ({
-                signature: await client.getSignature({ group: flags.group }),
+                signature: await client.getSignature({ group: target.group }),
                 endpoint,
             }),
             fileName,
             mimeType: lookup(fileName) || undefined,
             access: flags.public ? "public" : "private",
             caption: flags.caption,
+            uniquePath: target.uniquePath,
             // Chunks let a dropped connection resume instead of restarting.
             chunkSize: 8 * 1024 * 1024,
             onProgress: ({ percentage }) =>
@@ -198,7 +218,7 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
               )) as unknown as UploadedMedia);
         results.push(kept);
         if (!flags.json) {
-            log(`${kept.originalFileName}  ${kept.mediaId}`);
+            log(`${displayName(kept)}  ${kept.mediaId}`);
             console.log(kept.file);
         }
     }
@@ -211,6 +231,48 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
     }
 }
 
+/**
+ * Where `upload` puts a file. `--path photos/beach.jpg` uploads it as
+ * `beach.jpg` in group `/photos`, and `--dir photos` keeps its own name in
+ * group `photos`; both ask for a unique path. The server normalizes and
+ * checks the folder and name.
+ */
+export function uploadTarget(
+    localName: string,
+    flags: Flags,
+): { group?: string; fileName: string; uniquePath: boolean } {
+    if (flags.path !== undefined) {
+        const path = flags.path.replace(/\\/g, "/");
+        const slash = path.lastIndexOf("/");
+        const fileName = path.slice(slash + 1);
+        if (!fileName) {
+            throw new Error(
+                "--path must end with a file name, such as photos/beach.jpg.",
+            );
+        }
+        return {
+            group: slash > 0 ? path.slice(0, slash) : "/",
+            fileName,
+            uniquePath: true,
+        };
+    }
+    if (flags.dir !== undefined) {
+        return { group: flags.dir, fileName: localName, uniquePath: true };
+    }
+    return { group: flags.group, fileName: localName, uniquePath: false };
+}
+
+/** A unique-path file shows as its path, such as `/photos/beach.jpg`. */
+function displayName(m: {
+    uniquePath?: boolean;
+    group?: string;
+    originalFileName: string;
+}): string {
+    if (!m.uniquePath) return m.originalFileName;
+    const group = m.group && m.group !== "/" ? m.group : "";
+    return `${group}/${m.originalFileName}`;
+}
+
 export async function list(flags: Flags): Promise<void> {
     const { client } = await getClient(flags.endpoint);
     const access = flags.public
@@ -221,7 +283,11 @@ export async function list(flags: Flags): Promise<void> {
     const media = (await client.list(
         Number(flags.page || 1),
         Number(flags.limit || 20),
-        { access, group: flags.group },
+        {
+            access,
+            group: flags.group,
+            ...(flags.dir !== undefined ? { folder: flags.dir } : {}),
+        },
     )) as unknown as UploadedMedia[];
 
     output(flags, media, () =>
@@ -231,7 +297,7 @@ export async function list(flags: Flags): Promise<void> {
                       m.mediaId,
                       m.access,
                       formatBytes(m.size),
-                      m.originalFileName,
+                      displayName(m),
                   ]),
               )
             : "No files.",

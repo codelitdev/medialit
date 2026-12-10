@@ -20,12 +20,19 @@ import {
 } from "./multipart-upload";
 import { getSignatureFromReq } from "../signature/utils";
 import { getMediaSchema, sealMediaSchema, uploadMediaSchema } from "./schemas";
+import {
+    InvalidPathError,
+    PathTakenError,
+    isUniquePathFlag,
+    normalizeFolderFilter,
+    uniqueLocation,
+} from "./media-path";
 
 function validateUploadOptions(
     fields: Record<string, string>,
 ): Joi.ValidationResult {
-    const { caption, access, group } = fields;
-    return uploadMediaSchema.validate({ caption, access, group });
+    const { caption, access, group, uniquePath } = fields;
+    return uploadMediaSchema.validate({ caption, access, group, uniquePath });
 }
 
 export async function uploadMedia(
@@ -73,15 +80,25 @@ export async function uploadMedia(
         return res.status(500).json({ error: err.message });
     }
 
-    const { error } = validateUploadOptions(received.fields);
-    if (error) {
-        await abandonUpload(received);
-        return res.status(400).json({ error: error.message });
-    }
-
     const { access, caption } = received.fields;
     // A signature's group wins over the form's.
     const group = req.group ?? received.fields.group;
+    const uniquePath = isUniquePathFlag(received.fields.uniquePath);
+
+    const { error } = validateUploadOptions(received.fields);
+    let invalid = error?.message;
+    if (!invalid && uniquePath) {
+        try {
+            uniqueLocation(group, received.originalFileName);
+        } catch (err) {
+            if (!(err instanceof InvalidPathError)) throw err;
+            invalid = err.message;
+        }
+    }
+    if (invalid) {
+        await abandonUpload(received);
+        return res.status(400).json({ error: invalid });
+    }
 
     try {
         const mediaId = await finalizeStoredUpload({
@@ -98,6 +115,7 @@ export async function uploadMedia(
             group,
             signature: getSignatureFromReq(req),
             hash: received.hash,
+            uniquePath,
         });
 
         const media = await mediaService.getMediaDetails({
@@ -111,6 +129,9 @@ export async function uploadMedia(
         if (err.message === NOT_ENOUGH_STORAGE) {
             return res.status(403).json({ error: err.message });
         }
+        if (err instanceof PathTakenError) {
+            return res.status(409).json({ error: err.message });
+        }
         logger.error({ err, ...logContext(req) }, err.message);
         return res.status(500).json({ error: err.message });
     }
@@ -123,7 +144,7 @@ export async function getMedia(
 ) {
     const filters =
         req.body && Object.keys(req.body).length > 0 ? req.body : req.query;
-    const { page, limit, access, group, sha256 } = filters;
+    const { page, limit, access, group, sha256, folder } = filters;
 
     const { error, value } = getMediaSchema.validate({
         page,
@@ -131,6 +152,7 @@ export async function getMedia(
         access,
         group,
         sha256,
+        folder,
     });
 
     if (error) {
@@ -146,6 +168,10 @@ export async function getMedia(
             group,
             recordsPerPage: limit,
             sha256: value.sha256,
+            folder:
+                value.folder === undefined
+                    ? undefined
+                    : normalizeFolderFilter(value.folder),
         });
         return res.status(200).json(result);
     } catch (err: any) {
@@ -219,6 +245,9 @@ export function sealErrorStatus(err: { message?: string }): number {
     if (err.message === NOT_ENOUGH_STORAGE) return 403;
     // Another request is sealing it; retrying returns the sealed media.
     if (err.message === SEAL_IN_PROGRESS) return 503;
+    // Another sealed media in the app is at this unique path; the media
+    // stays temporary.
+    if (err instanceof PathTakenError) return 409;
     return 500;
 }
 

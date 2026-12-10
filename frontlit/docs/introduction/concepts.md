@@ -48,9 +48,21 @@ Until a file is sealed, its URL is a signed URL even if it is public.
 
 ## Groups
 
-A group is a label for organising files inside an app, such as `avatars` or a customer ID. You can filter listings by group.
+A group is a label for organising files inside an app, such as `avatars` or a customer ID. You can filter listings by group. A group written like a folder, such as `/photos/2026`, works as one: see [Unique paths](#unique-paths).
 
 When your server creates an upload signature with a group, every file uploaded with that signature goes into the group.
+
+## Unique paths
+
+Upload with **`uniquePath`** to keep a file at a path that no other file in the app has, for example to mirror a folder tree. The file's group is its folder and its file name is its name, so `group: "/photos/2026"` and `beach.jpg` give the path `/photos/2026/beach.jpg`.
+
+- Turn it on per upload: the `uniquePath` form field set to `true` on `POST /media/create`, `uniquePath` metadata on a [resumable upload](#resumable-uploads), the `uniquePath` option in the Node SDK and `@medialit/uploader`, the `uniquePath` input of the MCP `upload_media` tool, or `--path` and `--dir` in the CLI. Media responses say whether a file has one in `uniquePath`.
+- Paths ignore case: `/Photos/Beach.jpg` and `/photos/beach.jpg` are the same path. MediaLit keeps the case you sent. Uploading to a path where a sealed file already is fails with `409 Conflict`; delete that file first or pick another name. Temporary uploads don't hold a path, so when two drafts share one, the second to be sealed gets the `409` and stays temporary.
+- MediaLit tidies the group into a folder: `\` becomes `/`, repeated slashes collapse, a leading `/` is added and a trailing one removed, and no group means `/`. It rejects with `400` a folder or file name with `.` or `..` parts, control characters or any of `< > : " | ? *`, a part ending in a space or dot, or a path longer than 1024 characters.
+- With an [upload signature](#upload-signatures) that has a group, the file's folder is the signature's group, so a browser can only take paths inside it.
+- Uploads without `uniquePath` work as before and may share a name, even with a file that has a unique path. Turn it on for every upload in a folder you want to keep unique.
+- Files without a group are at the root. A file uploaded with no group as `beach.jpg` holds the path `/beach.jpg`. A group that doesn't start with `/`, such as `avatars`, is a label, not a folder, so its files hold no path.
+- To list a folder, filter by `folder`, for example `/photos`. It includes the folders below, such as `/photos/2026`, ignores case and, unlike `group`, doesn't match `/photos-old`. `folder: "/"` lists every file at the root or in a folder, including files with no group.
 
 ## Upload signatures
 

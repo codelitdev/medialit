@@ -25,6 +25,13 @@ import {
 import { validateUploadConstraints } from "../media/storage-middleware";
 import { newUploadTarget, parseUploadKey, startUpload } from "../media/ingest";
 import { hashTusWrites } from "../media/content-hash";
+import {
+    InvalidPathError,
+    PathTakenError,
+    isUniquePathFlag,
+    uniqueLocation,
+} from "../media/media-path";
+import { findSealedMediaIdAtPath } from "@/db";
 import { createTusUpload } from "./queries";
 import mediaService from "../media/service";
 
@@ -114,7 +121,8 @@ export const server = new Server({
                 "Error finalizing tus upload",
             );
             throw {
-                status_code: 403,
+                // Another upload sealed at this path while this one ran.
+                status_code: err instanceof PathTakenError ? 409 : 403,
                 body: err.message,
             };
         }
@@ -163,6 +171,35 @@ export async function handleTusUploadCreate(req: any, upload: any) {
         }
 
         const mimeType = metadata.mimeType || "application/octet-stream";
+        const uniquePath = isUniquePathFlag(metadata.uniquePath);
+        let fileName: string = metadata.fileName || "unknown";
+        let uploadFolder = uploadGroup(group, metadata.group);
+        if (uniquePath) {
+            try {
+                const location = uniqueLocation(uploadFolder, fileName);
+                fileName = location.fileName;
+                uploadFolder = location.folder;
+                // Refused before any bytes arrive; finishing and sealing
+                // check again.
+                if (
+                    await findSealedMediaIdAtPath({
+                        appId: appId!,
+                        folder: location.folder,
+                        fileName: location.fileName,
+                    })
+                ) {
+                    throw new PathTakenError(location.path);
+                }
+            } catch (err) {
+                if (
+                    err instanceof InvalidPathError ||
+                    err instanceof PathTakenError
+                ) {
+                    throw { status_code: err.status, body: err.message };
+                }
+                throw err;
+            }
+        }
         await createTusUpload({
             uploadId: upload.id,
             mediaId: target.mediaId,
@@ -170,18 +207,19 @@ export async function handleTusUploadCreate(req: any, upload: any) {
             appId: appId!,
             uploadLength: upload.size,
             metadata: {
-                fileName: metadata.fileName || "unknown",
+                fileName,
                 mimeType,
                 accessControl: metadata.access,
                 caption: metadata.caption,
-                group: uploadGroup(group, metadata.group),
+                group: uploadFolder,
+                uniquePath,
             },
             signature: req.signature,
         });
         await startUpload(target, {
             userId: user.id,
             appId: appId!,
-            originalFileName: metadata.fileName || "unknown",
+            originalFileName: fileName,
             mimeType,
             declaredSize: upload.size,
         });

@@ -113,6 +113,7 @@ Uploads a file to MediaLit. Accepts file path, Buffer, or Readable stream.
     - `access`: 'public' | 'private' (default: 'private')
     - `caption`: Optional caption for the media
     - `group`: Optional group name to organize media
+    - `uniquePath`: Keep the file at a unique path: `group` is its folder, such as `/photos`, and `fileName` its name. Fails with 409 when a sealed file is already there, ignoring case
     - `fileName`: Name to store. Defaults to the file name for a path, otherwise `file`. Its extension sets the type.
     - `mimeType`: Overrides the type found from the file name
 
@@ -158,6 +159,7 @@ Lists media files with pagination and filtering options.
 - `filters` (optional):
     - `access`: Filter by 'public' or 'private' access
     - `group`: Filter by group name
+    - `folder`: List a folder and the folders below it, such as `/photos`, ignoring case
     - `sha256`: Filter by the SHA-256 of the file (hex), to check whether a file is already uploaded
 
 #### Returns:

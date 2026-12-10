@@ -11,6 +11,12 @@ export const uploadMediaSchema = Joi.object({
     caption: Joi.string().optional().allow(""),
     access: Joi.string().valid("public", "private").optional(),
     group: Joi.string().optional(),
+    uniquePath: Joi.string()
+        .valid("true", "false", "1", "0")
+        .optional()
+        .description(
+            "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case.",
+        ),
 });
 
 /** The seal request's optional `processing` override (pipelines-phase-2.md,
@@ -40,6 +46,12 @@ export const getMediaSchema = Joi.object({
         .description(
             "Only media whose main file has this SHA-256 (hex), for example to check whether a file is already uploaded",
         ),
+    folder: Joi.string()
+        .max(1024)
+        .allow("")
+        .description(
+            "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`.",
+        ),
 });
 
 export interface MediaResponse {
@@ -49,6 +61,8 @@ export interface MediaResponse {
     size: number;
     /** SHA-256 of the main file, lowercase hex. Null until known. */
     sha256: string | null;
+    /** The file holds a unique path: group + originalFileName. */
+    uniquePath: boolean;
     access: AccessControl;
     file: string;
     thumbnail: string;
@@ -69,6 +83,7 @@ export interface MediaListItemResponse {
     mimeType: string;
     size: number;
     sha256: string | null;
+    uniquePath: boolean;
     access: AccessControl;
     thumbnail: string;
     caption?: string;
@@ -87,6 +102,11 @@ export const mediaResponseSchema = Joi.object<MediaResponse>({
         .required()
         .description(
             "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP.",
+        ),
+    uniquePath: Joi.boolean()
+        .required()
+        .description(
+            "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case.",
         ),
     access: Joi.string().valid("public", "private").required(),
     file: Joi.string().uri().required(),
@@ -150,6 +170,11 @@ export const mediaListItemResponseSchema = Joi.object<MediaListItemResponse>({
         .required()
         .description(
             "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP.",
+        ),
+    uniquePath: Joi.boolean()
+        .required()
+        .description(
+            "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case.",
         ),
     access: Joi.string().valid("public", "private").required(),
     thumbnail: Joi.string().uri().optional().allow(""),

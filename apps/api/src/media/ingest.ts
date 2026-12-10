@@ -32,8 +32,10 @@ import {
     createUploadingMediaRecord,
     getDb,
     deleteUploadingMediaRecord,
+    findSealedMediaIdAtPath,
     getUploadingMediaSize,
 } from "@/db";
+import { PathTakenError, uniqueLocation } from "./media-path";
 import { hasEnoughStorage } from "./storage-middleware";
 import { deleteQuietly, makeWorkDir, removeWorkDir } from "./work-files";
 import {
@@ -152,6 +154,9 @@ export interface StoredUpload extends UploadTarget {
      * could follow them all. Used only if it covers the stored size;
      * otherwise the `media.hash` job reads the file back. */
     hash?: UploadHash;
+    /** Keep this file at a unique path: `group` is its folder and
+     * `originalFileName` its name (`uniqueLocation`). */
+    uniquePath?: boolean;
 }
 
 /**
@@ -207,6 +212,21 @@ export async function finalizeStoredUpload(
             !(await hasEnoughStorage(size - reserved, { _id: userId } as any))
         ) {
             throw new Error(NOT_ENOUGH_STORAGE);
+        }
+        // Refuse a taken path before any more work. Seal checks again: until
+        // then another upload can still take it.
+        const location = upload.uniquePath
+            ? uniqueLocation(upload.group, upload.originalFileName)
+            : undefined;
+        if (
+            location &&
+            (await findSealedMediaIdAtPath({
+                appId,
+                folder: location.folder,
+                fileName: location.fileName,
+            }))
+        ) {
+            throw new PathTakenError(location.path);
         }
 
         let thumbnailGenerated = false;
@@ -271,13 +291,15 @@ export async function finalizeStoredUpload(
             mimeType,
             size,
             sha256,
+            uniquePath: Boolean(location),
+            originalFileName: location?.fileName,
             thumbnailGenerated,
             thumbnailSize,
             accessControl:
                 upload.access === Constants.AccessControl.PUBLIC
                     ? Constants.AccessControl.PUBLIC
                     : Constants.AccessControl.PRIVATE,
-            group: upload.group,
+            group: location?.folder ?? upload.group,
             caption: upload.caption,
         });
         if (!completed) {

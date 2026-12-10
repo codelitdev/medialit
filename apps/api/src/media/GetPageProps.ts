@@ -11,5 +11,7 @@ export default interface GetPageProps {
     kind?: "image" | "video" | "pdf" | "other";
     /** Lowercase hex SHA-256 of the main file. */
     sha256?: string;
+    /** Normalized folder; matches it and below, ignoring case. */
+    folder?: string;
     sort?: "newest" | "oldest" | "name" | "largest";
 }

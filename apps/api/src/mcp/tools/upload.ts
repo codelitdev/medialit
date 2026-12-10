@@ -4,6 +4,11 @@ import { validateUploadConstraints } from "../../media/storage-middleware";
 import type { MedialitMcpContext, MedialitMcpTool } from "../context";
 import { medialitTool } from "../tool";
 import { toolError } from "./errors";
+import {
+    InvalidPathError,
+    PathTakenError,
+    uniqueLocation,
+} from "../../media/media-path";
 import { mediaSchema } from "./schemas";
 
 const BASE64_ERROR = toolError("validation_failed", {
@@ -36,7 +41,18 @@ const uploadInputSchema = z.object({
         .enum(["public", "private"])
         .optional()
         .describe("Access level (default: private)"),
-    group: z.string().optional().describe("Group label for organizing files"),
+    group: z
+        .string()
+        .optional()
+        .describe(
+            "Group label for organizing files. With uniquePath, the file's folder, such as /photos/2026",
+        ),
+    uniquePath: z
+        .boolean()
+        .optional()
+        .describe(
+            "Keep the file at a unique path: group is its folder and fileName its name. Fails with a conflict when a sealed file in the app is already there, ignoring case",
+        ),
 });
 
 export const uploadTools = (): MedialitMcpTool[] => [
@@ -61,6 +77,18 @@ export async function handleUploadMediaTool({
     args: z.infer<typeof uploadInputSchema>;
 }) {
     const { user, userId, appId } = context;
+
+    if (args.uniquePath) {
+        try {
+            uniqueLocation(args.group, args.fileName);
+        } catch (err) {
+            if (!(err instanceof InvalidPathError)) throw err;
+            return toolError("validation_failed", {
+                reason: "invalid_path",
+                message: err.message,
+            });
+        }
+    }
 
     // Validate base64
     if (!isValidBase64(args.fileBase64)) {
@@ -92,16 +120,28 @@ export async function handleUploadMediaTool({
         );
     }
 
-    const mediaId = await mediaService.upload({
-        userId,
-        appId,
-        body: buffer,
-        fileName: args.fileName,
-        mimeType: args.mimeType,
-        access: args.access || "private",
-        caption: args.caption || "",
-        group: args.group,
-    });
+    let mediaId: string;
+    try {
+        mediaId = await mediaService.upload({
+            userId,
+            appId,
+            body: buffer,
+            fileName: args.fileName,
+            mimeType: args.mimeType,
+            access: args.access || "private",
+            caption: args.caption || "",
+            group: args.group,
+            uniquePath: args.uniquePath,
+        });
+    } catch (err) {
+        if (err instanceof PathTakenError) {
+            return toolError("conflict", {
+                reason: "path_taken",
+                message: err.message,
+            });
+        }
+        throw err;
+    }
     return await mediaService.getMediaDetails({
         userId,
         appId,
