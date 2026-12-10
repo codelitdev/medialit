@@ -2,6 +2,10 @@
   "$schema": "https://frontlit.app/schema/page.v1.json",
   "title": "MediaLit: File storage for AI agents, apps and teams",
   "description": "Store, serve and share files from your apps and AI agents. Free 1 GB plan, Pro 100 GB  for $10/mo. Open source, MCP server and CLI included.",
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "hero",

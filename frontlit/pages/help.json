@@ -1,5 +1,9 @@
 {
   "$schema": "https://frontlit.app/schema/page.v1.json",
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "support-form",

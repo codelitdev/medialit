@@ -3,6 +3,10 @@
   "title": "Migrate from Cloudinary to MediaLit (with script)",
   "description": "How to migrate from Cloudinary: what carries over to MediaLit, what doesn't, and a Node.js script that copies your files and maps old URLs to new ones.",
   "robotsAllowed": false,
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",

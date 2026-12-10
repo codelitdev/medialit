@@ -2,6 +2,10 @@
   "$schema": "https://frontlit.app/schema/page.v1.json",
   "title": "MediaLit vs Cloudinary: pricing, limits, code",
   "description": "Honest MediaLit vs Cloudinary comparison: credits vs flat storage pricing, transforms, private files, MCP access, and when to pick each.",
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",

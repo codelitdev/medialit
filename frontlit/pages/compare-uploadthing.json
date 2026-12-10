@@ -2,6 +2,10 @@
   "$schema": "https://frontlit.app/schema/page.v1.json",
   "title": "MediaLit vs UploadThing: private files, agents, self-host",
   "description": "Honest MediaLit vs UploadThing comparison: free tiers, private files, MCP and CLI, self-hosting, and when to stick with UploadThing.",
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",

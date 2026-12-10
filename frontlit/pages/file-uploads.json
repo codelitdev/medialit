@@ -3,6 +3,10 @@
   "title": "Add file uploads to your app (React, Node.js)",
   "description": "Add file uploads to your React or Node.js app: browser uploads with one-time signatures, resumable uploads, thumbnails and private files. Free 1 GB plan.",
   "robotsAllowed": false,
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",
