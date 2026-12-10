@@ -14,6 +14,9 @@ export interface UploadedMedia {
     originalFileName: string;
     mimeType: string;
     size: number;
+    /** SHA-256 of the file's bytes, lowercase hex. Null when the server
+     * hashes it in the background; missing on older servers. */
+    sha256?: string | null;
     access: Access;
     /** Signed URL until the media is sealed and public. */
     file: string;

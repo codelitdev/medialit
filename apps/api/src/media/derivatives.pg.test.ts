@@ -110,24 +110,23 @@ describe("derivatives (Postgres)", { skip }, () => {
         });
         // Not yet visible: uploads are hidden until they finish.
         assert.equal(pending, null);
-        assert.equal(
-            await completeUploadingMediaRecord({
-                mediaId,
-                fileName: "main.png",
-                mimeType: "image/png",
-                size: 100,
-                thumbnailGenerated: true,
-                thumbnailSize: 7,
-                accessControl: "private",
-            }),
-            true,
-        );
+        const completedRowId = await completeUploadingMediaRecord({
+            mediaId,
+            fileName: "main.png",
+            mimeType: "image/png",
+            size: 100,
+            thumbnailGenerated: true,
+            thumbnailSize: 7,
+            accessControl: "private",
+        });
+        assert.equal(typeof completedRowId, "string");
         const record = (await getMediaRecord({
             userId: user.id,
             appId: app.id,
             mediaId,
         }))!;
         assert.equal(record.processingStatus, "pending");
+        assert.equal(completedRowId, record.id);
         const [thumb] = await listDerivatives(db, record.id);
         assert.equal(thumb.name, "thumbnail");
         assert.equal(thumb.status, "ready");

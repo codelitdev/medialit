@@ -97,6 +97,7 @@ export async function uploadMedia(
             caption,
             group,
             signature: getSignatureFromReq(req),
+            hash: received.hash,
         });
 
         const media = await mediaService.getMediaDetails({
@@ -122,9 +123,15 @@ export async function getMedia(
 ) {
     const filters =
         req.body && Object.keys(req.body).length > 0 ? req.body : req.query;
-    const { page, limit, access, group } = filters;
+    const { page, limit, access, group, sha256 } = filters;
 
-    const { error } = getMediaSchema.validate({ page, limit, access, group });
+    const { error, value } = getMediaSchema.validate({
+        page,
+        limit,
+        access,
+        group,
+        sha256,
+    });
 
     if (error) {
         return res.status(400).json({ error: error.message });
@@ -138,6 +145,7 @@ export async function getMedia(
             page,
             group,
             recordsPerPage: limit,
+            sha256: value.sha256,
         });
         return res.status(200).json(result);
     } catch (err: any) {

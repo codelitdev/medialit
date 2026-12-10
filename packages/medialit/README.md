@@ -158,6 +158,7 @@ Lists media files with pagination and filtering options.
 - `filters` (optional):
     - `access`: Filter by 'public' or 'private' access
     - `group`: Filter by group name
+    - `sha256`: Filter by the SHA-256 of the file (hex), to check whether a file is already uploaded
 
 #### Returns:
 
@@ -265,6 +266,8 @@ interface Media {
     originalFileName: string;
     mimeType: string;
     size: number;
+    /** SHA-256 of the file, lowercase hex. Null until it is known. */
+    sha256?: string | null;
     thumbnailGenerated: boolean;
     accessControl: "private" | "public";
     group?: string;

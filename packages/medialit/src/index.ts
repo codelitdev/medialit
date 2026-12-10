@@ -277,7 +277,12 @@ export class MediaLit {
     async list(
         page: number = 1,
         limit: number = 10,
-        filters: { access?: "private" | "public"; group?: string } = {},
+        filters: {
+            access?: "private" | "public";
+            group?: string;
+            /** Only media whose file has this SHA-256 (hex). */
+            sha256?: string;
+        } = {},
     ): Promise<Media[]> {
         // The API reads these from the body, not the query string.
         const response = await fetch(`${this.endpoint}/media/get`, {

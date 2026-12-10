@@ -31,6 +31,7 @@ import {
     object,
     retryRateLimited,
     serverOptions,
+    sha256,
     text,
     type WebhookClient,
     WebhookRefused,
@@ -257,6 +258,7 @@ export async function runCliIntegrationTests(
         assert.equal(media.originalFileName, expected.name);
         assert.equal(media.mimeType, "image/png");
         assert.equal(media.size, png.length);
+        assert.equal(media.sha256, sha256(png), "sha256 of the upload");
         assert.equal(media.access, expected.access);
         assert.equal(media.group, group);
         if (expected.caption) assert.equal(media.caption, expected.caption);

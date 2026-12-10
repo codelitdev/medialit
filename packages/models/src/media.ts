@@ -8,6 +8,9 @@ export interface Media {
     originalFileName: string;
     mimeType: string;
     size: number;
+    /** SHA-256 of the main file's bytes, lowercase hex. Null until it is
+     * known; missing on older servers. */
+    sha256?: string | null;
     thumbnailGenerated: boolean;
     accessControl: AccessControl;
     group?: string;

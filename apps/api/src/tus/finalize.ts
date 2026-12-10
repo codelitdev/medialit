@@ -2,6 +2,7 @@ import logger from "../services/log";
 import { cloudBucket } from "../config/constants";
 import { deleteObject } from "../services/s3";
 import { finalizeStoredUpload, parseUploadKey } from "../media/ingest";
+import { takeTusHash } from "../media/content-hash";
 import { getTusUpload, markTusUploadComplete } from "./queries";
 
 /**
@@ -40,6 +41,7 @@ export default async function finalizeUpload(
             caption: metadata.caption,
             group: metadata.group,
             signature,
+            hash: takeTusHash(uploadId),
         });
         await markTusUploadComplete(uploadId);
     } finally {

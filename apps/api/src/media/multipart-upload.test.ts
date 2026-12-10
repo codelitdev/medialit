@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Readable } from "node:stream";
@@ -132,6 +133,10 @@ describe("receiveMultipartUpload", () => {
         assert.equal(result.originalFileName, "notes.txt");
         assert.equal(result.mimeType, "text/plain");
         assert.equal(result.size, 11);
+        assert.deepEqual(result.hash, {
+            sha256: createHash("sha256").update("hello world").digest("hex"),
+            bytes: 11,
+        });
         assert.equal(result.ext, "txt");
         assert.deepEqual(result.fields, {
             caption: "before",

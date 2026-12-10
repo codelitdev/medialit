@@ -2,7 +2,6 @@ import path from "path";
 import {
     ACCESS_PRIVATE_BUCKET_VIA_CLOUDFRONT,
     cloudBucket,
-    cloudPublicBucket,
 } from "../config/constants";
 import {
     generateSignedUrl,
@@ -32,6 +31,8 @@ import {
     startUpload,
 } from "./ingest";
 import { getPublicFileUrl, getThumbnailUrl } from "./utils/get-public-urls";
+import mainFileLocation from "./utils/main-file-location";
+import { sha256Of } from "./content-hash";
 import {
     AccessControl,
     Constants,
@@ -96,6 +97,7 @@ async function upload({
         caption,
         group,
         signature,
+        hash: { sha256: sha256Of(body), bytes: body.length },
     });
 }
 
@@ -104,6 +106,7 @@ type MappedMedia = Partial<
 > & {
     access: AccessControl;
     thumbnail: string;
+    sha256: string | null;
     createdAt: Date;
 };
 
@@ -116,6 +119,7 @@ async function getPage({
     recordsPerPage,
     search,
     kind,
+    sha256,
     sort,
 }: GetPageProps): Promise<MappedMedia[]> {
     const result = await getPaginatedMedia({
@@ -127,6 +131,7 @@ async function getPage({
         recordsPerPage,
         search,
         kind,
+        sha256,
         sort,
     });
     const mappedResult = result.map(
@@ -135,6 +140,7 @@ async function getPage({
             originalFileName: media.originalFileName,
             mimeType: media.mimeType,
             size: media.size,
+            sha256: media.sha256,
             access:
                 media.accessControl === Constants.AccessControl.PRIVATE
                     ? Constants.AccessControl.PRIVATE
@@ -212,6 +218,7 @@ async function getMediaResponse(
     const record = media as MediaWithUserId & {
         processingStatus?: ProcessingStatus;
         processingError?: string;
+        sha256?: string | null;
     };
     const derivativeRows = await listDerivativesByMediaId(
         getDb(),
@@ -223,6 +230,7 @@ async function getMediaResponse(
         originalFileName: media.originalFileName,
         mimeType: media.mimeType,
         size: media.size,
+        sha256: record.sha256 ?? null,
         access:
             media.accessControl === Constants.AccessControl.PRIVATE
                 ? Constants.AccessControl.PRIVATE
@@ -262,24 +270,6 @@ async function getPrivateFileUrl(media: MediaWithUserId, thumb?: boolean) {
     return ACCESS_PRIVATE_BUCKET_VIA_CLOUDFRONT
         ? generateCloudfrontSignedUrl(key)
         : await generateSignedUrl(key, bucket);
-}
-
-/* Where a media item's main file lives: temp and private files in the
-   private bucket, sealed public files in the public one. */
-function mainFileLocation(media: MediaWithUserId) {
-    const isPrivate =
-        media.temp || media.accessControl === Constants.AccessControl.PRIVATE;
-    const fileExtension = path.extname(media.fileName).replace(".", "");
-    return {
-        Bucket: isPrivate ? cloudBucket : cloudPublicBucket,
-        Key: generateKey({
-            mediaId: media.mediaId,
-            path: isPrivate
-                ? Constants.PathKey.PRIVATE
-                : Constants.PathKey.PUBLIC,
-            filename: `main.${fileExtension}`,
-        }),
-    };
 }
 
 /* The file's text for text-based native viewers. Null when the file is not

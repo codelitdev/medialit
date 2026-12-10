@@ -6,12 +6,15 @@ import { cloudBucket } from "../config/constants";
 import { FILE_IS_REQUIRED, FILE_SIZE_EXCEEDED } from "../config/strings";
 import { streamToObject } from "../services/s3";
 import { abandonUpload, newUploadTarget, type UploadTarget } from "./ingest";
+import { StreamingSha256, type UploadHash } from "./content-hash";
 
 export interface ReceivedUpload extends UploadTarget {
     originalFileName: string;
     mimeType: string;
     /** Bytes stored. */
     size: number;
+    /** SHA-256 of the bytes streamed to the bucket. */
+    hash: UploadHash;
     /** Text fields of the form, whether they came before or after the file. */
     fields: Record<string, string>;
 }
@@ -83,6 +86,7 @@ export function receiveMultipartUpload(
         let target: UploadTarget | undefined;
         let fileInfo: { originalFileName: string; mimeType: string };
         let size = 0;
+        const hasher = new StreamingSha256();
         let truncated = false;
         let body: PassThrough | undefined;
         let uploadDone: Promise<unknown> | undefined;
@@ -142,6 +146,7 @@ export function receiveMultipartUpload(
                 // the file flowing before anything reads it.
                 file.on("data", (chunk: Buffer) => {
                     size += chunk.length;
+                    hasher.update(chunk);
                 });
                 file.pipe(uploadBody);
                 return streamTo({
@@ -180,6 +185,7 @@ export function receiveMultipartUpload(
                 ...target,
                 ...fileInfo,
                 size,
+                hash: { sha256: hasher.digest(), bytes: hasher.bytes },
                 fields,
             });
         });

@@ -123,6 +123,7 @@ Returns a paginated list of finalized (sealed) media items.
     - `limit` _(number, optional)_: Items per page (default: `10`).
     - `access` _("public" | "private", optional)_: Filter by accessibility level.
     - `group` _(string, optional)_: Filter by custom group label.
+    - `sha256` _(string, optional)_: Filter by the SHA-256 of the file, in hex, to check whether a file is already uploaded.
 - **Output:** `{ mediaItems: Array, total: number, page: number }`
 
 #### `get_media`

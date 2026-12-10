@@ -16,6 +16,7 @@ import {
     integer,
     isWebp,
     type JsonObject,
+    sha256,
     object,
     serverOptions,
     text,
@@ -169,6 +170,10 @@ export async function runIntegrationTests(
         );
         const file = new URL(text(media.file, "file URL"));
         assert(["http:", "https:"].includes(file.protocol));
+        if (media.mimeType === "image/png") {
+            // Hashed as it streamed in, form-data and tus alike.
+            assert.equal(media.sha256, sha256(png), "sha256 of the upload");
+        }
     }
 
     async function download(media: JsonObject): Promise<void> {
@@ -178,6 +183,11 @@ export async function runIntegrationTests(
         });
         assert.equal(response.status, 200, "File download failed");
         const bytes = Buffer.from(await response.arrayBuffer());
+        assert.equal(
+            media.sha256,
+            sha256(bytes),
+            "sha256 differs from the downloaded bytes",
+        );
         if (media.mimeType === "image/png") {
             assert.deepEqual(
                 bytes,
@@ -421,6 +431,25 @@ export async function runIntegrationTests(
             listed.map((media) => media.mediaId).sort(),
             uploads.map((media) => media.mediaId).sort(),
             "List must contain all run media",
+        );
+        for (const media of listed) {
+            assert.match(
+                text(media.sha256, "sha256"),
+                /^[0-9a-f]{64}$/,
+                "Listed media must carry its sha256",
+            );
+        }
+        // A client checks for a duplicate by hash before uploading. Media
+        // the account converted to WebP has the WebP's hash instead.
+        assert.deepEqual(
+            (await list({ group, sha256: sha256(png).toUpperCase() }))
+                .map((media) => media.mediaId)
+                .sort(),
+            listed
+                .filter((media) => media.mimeType === "image/png")
+                .map((media) => media.mediaId)
+                .sort(),
+            "List filtered by sha256 must return the matching media",
         );
         for (const access of ["public", "private"] as const) {
             assert.deepEqual(

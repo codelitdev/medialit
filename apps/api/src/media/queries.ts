@@ -100,8 +100,11 @@ export async function getPaginatedMedia({
     recordsPerPage,
     search,
     kind,
+    sha256,
     sort,
-}: GetPageProps): Promise<Array<MediaWithUserId & { createdAt: Date }>> {
+}: GetPageProps): Promise<
+    Array<MediaWithUserId & { createdAt: Date; sha256: string | null }>
+> {
     return listMedia({
         userId: String(userId),
         appId,
@@ -115,6 +118,7 @@ export async function getPaginatedMedia({
         recordsPerPage: recordsPerPage || numberOfRecordsPerPage,
         search,
         kind,
+        sha256,
         sort,
     });
 }
