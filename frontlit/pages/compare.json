@@ -2,6 +2,10 @@
   "$schema": "https://frontlit.app/schema/page.v1.json",
   "title": "MediaLit vs S3, UploadThing, Cloudinary & More",
   "description": "Compare MediaLit with Amazon S3, UploadThing, Cloudinary, Filestack, Vercel Blob and Supabase Storage: pricing, file limits, code and AI-agent access.",
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",

@@ -2,6 +2,10 @@
   "$schema": "https://frontlit.app/schema/page.v1.json",
   "title": "Terms of Service",
   "description": "The terms for using MediaLit, the media storage and delivery API and MCP server at medialit.cloud, operated by CodeLitDev Private Limited.",
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "rich-text",

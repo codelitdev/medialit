@@ -3,6 +3,10 @@
   "title": "File storage for AI agents (MCP and CLI)",
   "description": "File storage for AI agents. Connect Claude, ChatGPT or Cursor over MCP with a browser sign-in, or use the CLI, to save files and share links. Free 1 GB.",
   "robotsAllowed": false,
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",

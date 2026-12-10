@@ -3,6 +3,10 @@
   "title": "File storage for businesses",
   "description": "File storage for businesses: one dashboard to find, preview and share files, separate apps per client or project, and expiring links. Free 1 GB plan.",
   "robotsAllowed": false,
+  "socialImage": {
+    "url": "/frontlit/assets/medialit-og.png",
+    "alt": "MediaLit: storage for agents, apps and humans"
+  },
   "layout": [
     {
       "name": "embed",
