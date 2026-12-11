@@ -243,7 +243,27 @@ When a file's content is [replaced](/docs/concepts#update-files-in-place), its U
 CLOUDFRONT_DISTRIBUTION_ID=E1A2B3C4D5E6F7
 ```
 
-MediaLit then invalidates the file's paths when it is replaced, with the storage credentials (`CLOUD_KEY` and `CLOUD_SECRET`), which need the `cloudfront:CreateInvalidation` permission on the distribution. `MEDIA_CACHE_MAX_AGE` changes the five minutes, in seconds.
+Use the distribution that serves `CDN_ENDPOINT`. With Docker Compose, set it in `.env`: `docker-compose.yml` passes it to the API and the worker.
+
+MediaLit sends the invalidation with the storage credentials (`CLOUD_KEY` and `CLOUD_SECRET`), so give that IAM user or role permission to invalidate the distribution:
+
+```json
+{
+    "Version": "2012-10-17",
+    "Statement": [
+        {
+            "Sid": "InvalidateReplacedFiles",
+            "Effect": "Allow",
+            "Action": "cloudfront:CreateInvalidation",
+            "Resource": "arn:aws:cloudfront::<account-id>:distribution/<distribution-id>"
+        }
+    ]
+}
+```
+
+After each replacement, MediaLit invalidates two paths: the file's folder in the public bucket and its folder in the private bucket, each with a wildcard. This covers the main file, its thumbnail and its other derivatives. With pay-as-you-go pricing, the first 1,000 invalidation paths each month are free, which covers about 500 replacements. See [CloudFront pricing](https://aws.amazon.com/cloudfront/pricing/). If an invalidation fails, for example because the permission is missing, the replacement still succeeds. The API logs `Failed to invalidate the CDN`, and the old content stays cached for up to five minutes.
+
+`MEDIA_CACHE_MAX_AGE` changes the five minutes, in seconds. It applies to files stored from then on. Restart the API and the worker after changing either setting.
 
 ### Cloudflare R2
 
