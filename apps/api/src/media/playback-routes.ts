@@ -51,7 +51,8 @@ async function findHls(mediaId: string): Promise<Found | null> {
     const db = getDb();
     const result = await db.execute(
         sql`SELECT id FROM media
-            WHERE media_id = ${mediaId} AND NOT temp AND uploaded`,
+            WHERE media_id = ${mediaId} AND NOT temp AND uploaded
+                AND trashed_at IS NULL`,
     );
     const row = result.rows[0] as { id: string } | undefined;
     if (!row) return null;

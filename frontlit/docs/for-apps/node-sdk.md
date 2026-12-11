@@ -162,7 +162,18 @@ Returns what changed in the app since `cursor`, oldest first: files sealed or ch
 await medialit.delete(mediaId);
 ```
 
-Deletes the file and its thumbnail. Pass `{ ifVersion }` to delete it only if it is still at that version.
+Moves a sealed file to the [trash](/docs/concepts#trash), where it can be restored for 30 days; an upload never sealed is permanently deleted. Pass `{ ifVersion }` to delete it only if it is still at that version.
+
+## Trash
+
+```ts
+const { items, total, size } = await medialit.listTrash(1, 20);
+const media = await medialit.restore(mediaId);
+await medialit.deleteFromTrash(mediaId);
+const { deleted, failed } = await medialit.emptyTrash();
+```
+
+`listTrash(page, limit)` returns the files in the trash, most recently deleted first, each with `trashedAt` and `deleteAt`, plus how many files (`total`) and bytes (`size`) the trash holds. `restore()` brings a file back with the same ID and URLs and returns it; it fails when the file had a unique path and another file is there now. `deleteFromTrash()` and `emptyTrash()` delete permanently. See [Trash](/docs/concepts#trash).
 
 ## Conditional writes
 

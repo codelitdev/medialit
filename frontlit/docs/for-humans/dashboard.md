@@ -22,6 +22,10 @@ Open an app to browse its files, whether your app, an agent or a script uploaded
 
 Only sealed files are listed. Files that are still [temporary](/docs/concepts#temporary-uploads-and-sealing) appear once they are sealed.
 
+## Trash
+
+Deleted files go to the app's **Trash** page for 30 days, with the date each will be permanently deleted. **Restore** brings a file back with the same link. **Permanently delete** and **Empty trash** remove files permanently and free their storage. Files in the trash still count toward your storage. See [Trash](/docs/concepts#trash).
+
 ## Account
 
 Your account page shows your plan and lets you manage billing.

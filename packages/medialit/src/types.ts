@@ -118,3 +118,32 @@ export interface MediaChanges {
     /** More changes follow: call `changes` again at once with `cursor`. */
     hasMore: boolean;
 }
+
+/** A file in the trash, as `listTrash` returns it. */
+export interface TrashItem {
+    mediaId: string;
+    originalFileName: string;
+    mimeType: string;
+    size: number;
+    sha256: string | null;
+    uniquePath: boolean;
+    version: number;
+    access: AccessControl;
+    /** A signed URL of its thumbnail; empty when it has none. */
+    thumbnail: string;
+    caption?: string;
+    group?: string;
+    createdAt: string;
+    /** When it was deleted. */
+    trashedAt: string;
+    /** When it will be permanently deleted. */
+    deleteAt: string;
+}
+
+export interface Trash {
+    items: TrashItem[];
+    /** How many files the trash holds. */
+    total: number;
+    /** Bytes the trash takes. They count toward storage. */
+    size: number;
+}

@@ -19,6 +19,7 @@ import { mp4Job } from "../media/mp4";
 import { hlsJob } from "../media/hls";
 import { captionsJobDefinition } from "../media/captions";
 import { appPurgeJob } from "../media/app-purge";
+import { TRASH_PURGE_JOB, trashJobDefinitions } from "../media/trash";
 import {
     mediaHashBackfillJob,
     mediaHashBackfillPeriodic,
@@ -86,6 +87,7 @@ export const jobDefinitions: JobDefinition[] = [
     mediaHashBackfillJob,
     webhookDeliverJob(),
     appPurgeJob,
+    ...trashJobDefinitions,
 ];
 
 export const periodicJobs: PeriodicJob[] = [
@@ -99,6 +101,8 @@ export const periodicJobs: PeriodicJob[] = [
     { type: "media.changes_prune", everyMs: HOUR_MS },
     // Settles media whose derivative jobs stopped without a result.
     { type: PROCESSING_RECONCILE_JOB, everyMs: 5 * 60 * 1000 },
+    // Removes what has been in the trash too long (issue #320).
+    { type: TRASH_PURGE_JOB, everyMs: HOUR_MS },
     // Hashes media uploaded before hashes, and any an upload couldn't.
     mediaHashBackfillPeriodic,
 ];

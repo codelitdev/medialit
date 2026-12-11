@@ -21,25 +21,17 @@ import {
     getPaginatedMedia,
 } from "./queries";
 import {
-    claimReplaceTarget,
-    deleteClaimedMediaRecord,
     getDb,
     listDerivativesByMediaId,
     listMediaRecordsByIds,
     meetsVersion,
-    releaseSealClaim,
-    renewSealClaim,
     type IfVersion,
 } from "@/db";
-import { randomBytes } from "node:crypto";
 import type { ProcessingStatus } from "../db/schema";
 import { deleteMediaFolders, derivativesResponse } from "./derivatives";
 import { sealStoredMedia } from "./seal";
-import {
-    MediaBusyError,
-    PreconditionFailedError,
-    resolveReplacement,
-} from "./replace";
+import { PreconditionFailedError, resolveReplacement } from "./replace";
+import { trashMedia } from "./trash";
 import {
     abandonUpload,
     finalizeStoredUpload,
@@ -365,13 +357,9 @@ async function removeStoredFiles(media: MediaWithUserId): Promise<void> {
     await deleteMediaFolders(media.mediaId);
 }
 
-/** How long a conditional delete holds a media while it removes its files.
- * A delete that dies frees it when this runs out. */
-const DELETE_CLAIM_MS = 5 * 60 * 1000;
-
-/* Deletes a media and its files. With `ifVersion` (issue #309), only a media
-   still at that version: it is claimed first, so no PATCH or replacement
-   changes it while its files go, and a stale or missing one throws
+/* Deletes a media. Sealed media moves to the trash (issue #320); an upload
+   never sealed is removed for good. With `ifVersion` (issue #309), only a
+   media still at that version: a stale or missing one throws
    `PreconditionFailedError` (412). */
 async function deleteMedia({
     userId,
@@ -385,69 +373,26 @@ async function deleteMedia({
     ifVersion?: IfVersion;
 }): Promise<void> {
     const media = await getMedia({ userId, appId, mediaId });
-    if (ifVersion !== undefined) {
-        if (!media || !meetsVersion(media.version, ifVersion)) {
-            throw new PreconditionFailedError(mediaId, media?.version ?? null);
+    if (!media || !media.temp) {
+        const trashed = await trashMedia({ userId, appId, mediaId, ifVersion });
+        if (!trashed && ifVersion !== undefined) {
+            throw new PreconditionFailedError(mediaId, null);
         }
-        if (!media.temp) {
-            const token = randomBytes(16).toString("hex");
-            const claim = await claimReplaceTarget({
-                targetRowId: media.id,
-                token,
-                claimMs: DELETE_CLAIM_MS,
-                ifVersion,
-            });
-            if (claim.status === "stale") {
-                throw new PreconditionFailedError(mediaId, claim.version);
-            }
-            if (claim.status === "busy") throw new MediaBusyError(mediaId);
-            // Keep the claim while the files go, however long that takes.
-            const renewal = setInterval(() => {
-                renewSealClaim({
-                    mediaRowId: media.id,
-                    token,
-                    claimMs: DELETE_CLAIM_MS,
-                }).catch((err) =>
-                    logger.warn(
-                        { err, media_id: mediaId },
-                        "Delete claim renewal failed",
-                    ),
-                );
-            }, DELETE_CLAIM_MS / 4);
-            renewal.unref?.();
-            try {
-                await mediaService.removeStoredFiles(media);
-            } catch (err) {
-                await releaseSealClaim({ mediaRowId: media.id, token }).catch(
-                    () => {},
-                );
-                throw err;
-            } finally {
-                clearInterval(renewal);
-            }
-            // Only while the claim holds: if it ran out and a replacement
-            // took the media, that replacement's row stays.
-            if (
-                !(await deleteClaimedMediaRecord({
-                    mediaRowId: media.id,
-                    token,
-                }))
-            ) {
-                logger.error(
-                    { media_id: mediaId, app_id: appId },
-                    "Delete claim lost while removing the media's files",
-                );
-                throw new MediaBusyError(mediaId);
-            }
-            await sweepAfterDelete(media);
-            reportDeleted(media, appId);
-            return;
-        }
+        return;
     }
-    if (!media) return;
+    if (!meetsVersion(media.version, ifVersion)) {
+        throw new PreconditionFailedError(mediaId, media.version);
+    }
+    await removePermanently(media, appId);
+}
 
+/* Removes a media's files and row for good. */
+async function removePermanently(
+    media: MediaWithUserId,
+    appId: string,
+): Promise<void> {
     await mediaService.removeStoredFiles(media);
-    await deleteMediaQuery(userId, mediaId);
+    await deleteMediaQuery(String(media.userId), media.mediaId);
     await sweepAfterDelete(media);
     reportDeleted(media, appId);
 }
@@ -486,23 +431,28 @@ async function sweepAfterDelete(media: MediaWithUserId): Promise<void> {
 
 const DELETE_CONCURRENCY = 10;
 
-/* Deletes several media items of one app. Looks them all up in one query;
-   an id that doesn't exist, or whose files can't be removed, counts as
-   failed. */
+/* Deletes several media items of one app, as `deleteMedia` does: sealed
+   media moves to the trash. With `permanent`, for deleting an app (issue
+   #324), everything goes for good, media in the trash too. Looks them all
+   up in one query; an id that doesn't exist, or whose files can't be
+   removed, counts as failed. */
 async function deleteMediaMany({
     userId,
     appId,
     mediaIds,
+    permanent = false,
 }: {
     userId: string;
     appId: string;
     mediaIds: string[];
+    permanent?: boolean;
 }): Promise<{ deleted: number; failed: number }> {
     const uniqueIds = Array.from(new Set(mediaIds));
     const found = await listMediaRecordsByIds({
         userId,
         appId,
         mediaIds: uniqueIds,
+        includeTrashed: permanent,
     });
 
     let deleted = 0;
@@ -511,10 +461,17 @@ async function deleteMediaMany({
             found
                 .slice(start, start + DELETE_CONCURRENCY)
                 .map(async (media) => {
-                    await mediaService.removeStoredFiles(media);
-                    await deleteMediaQuery(userId, media.mediaId);
-                    await sweepAfterDelete(media);
-                    reportDeleted(media, appId);
+                    if (permanent || media.temp) {
+                        await removePermanently(media, appId);
+                    } else if (
+                        !(await trashMedia({
+                            userId,
+                            appId,
+                            mediaId: media.mediaId,
+                        }))
+                    ) {
+                        throw new Error(`Media not found: ${media.mediaId}`);
+                    }
                 }),
         );
         for (const result of results) {

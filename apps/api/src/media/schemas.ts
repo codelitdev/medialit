@@ -260,6 +260,45 @@ export const mediaListItemResponseSchema = Joi.object<MediaListItemResponse>({
     createdAt: Joi.date().iso().required(),
 });
 
+export const trashQuerySchema = Joi.object({
+    page: Joi.number().integer().positive(),
+    limit: Joi.number()
+        .integer()
+        .positive()
+        .max(100)
+        .description("Files per page, up to 100. Default 10."),
+});
+
+export const trashResponseSchema = Joi.object({
+    items: Joi.array()
+        .items(
+            (mediaListItemResponseSchema as Joi.ObjectSchema).keys({
+                thumbnail: Joi.string()
+                    .uri()
+                    .optional()
+                    .allow("")
+                    .description(
+                        "A signed URL of the thumbnail while the file is in the trash",
+                    ),
+                trashedAt: Joi.date().iso().required(),
+                deleteAt: Joi.date()
+                    .iso()
+                    .required()
+                    .description("When the file is permanently deleted"),
+            }),
+        )
+        .required(),
+    total: Joi.number()
+        .integer()
+        .required()
+        .description("How many files the trash holds"),
+    size: Joi.number()
+        .required()
+        .description(
+            "Bytes the trash takes, counted toward storage like other files",
+        ),
+});
+
 export const mediaChangesResponseSchema = Joi.object({
     changes: Joi.array()
         .items(

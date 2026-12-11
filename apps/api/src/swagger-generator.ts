@@ -11,6 +11,8 @@ import {
     mediaCountResponseSchema,
     mediaSizeResponseSchema,
     mediaChangesSchema,
+    trashQuerySchema,
+    trashResponseSchema,
     updateMediaSchema,
     mediaChangesResponseSchema,
 } from "./media/schemas";
@@ -64,6 +66,11 @@ const doc = {
         {
             name: "Media",
             description: "Upload, list, and manage media resources.",
+        },
+        {
+            name: "Trash",
+            description:
+                "Deleted files wait in the trash for 30 days, where they can be restored or permanently deleted.",
         },
         {
             name: "Media processing",
@@ -125,6 +132,10 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
         "post /media/seal/{mediaId}": "sealMedia",
         "patch /media/{mediaId}": "updateMedia",
         "delete /media/delete/{mediaId}": "deleteMedia",
+        "post /media/trash": "listTrash",
+        "post /media/trash/restore/{mediaId}": "restoreMedia",
+        "delete /media/trash/delete/{mediaId}": "deleteFromTrash",
+        "delete /media/trash": "emptyTrash",
     };
 
     const errorDescriptionByStatus: Record<string, string> = {
@@ -146,6 +157,8 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
         GetMediaQuery: joiToSwagger(getMediaSchema).swagger,
         UpdateMediaPayload: joiToSwagger(updateMediaSchema).swagger,
         MediaChangesQuery: joiToSwagger(mediaChangesSchema).swagger,
+        TrashQuery: joiToSwagger(trashQuerySchema).swagger,
+        TrashResponse: joiToSwagger(trashResponseSchema).swagger,
         MediaChangesResponse: joiToSwagger(mediaChangesResponseSchema).swagger,
         SignatureResponse: joiToSwagger(signatureResponseSchema).swagger,
         MediaCountResponse: joiToSwagger(mediaCountResponseSchema).swagger,

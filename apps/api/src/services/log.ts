@@ -64,6 +64,7 @@ const PROPERTY_ALLOWLIST = new Set([
     "minutes_allowed",
     "minutes_charged",
     "temp",
+    "from_trash",
     "next_run_in_ms",
     "output",
     "remux",

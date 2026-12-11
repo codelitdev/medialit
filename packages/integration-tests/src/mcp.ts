@@ -37,14 +37,18 @@ interface Stats {
 const EXPECTED_MCP_TOOLS = [
     "create_upload_signature",
     "create_webhook",
+    "delete_from_trash",
     "delete_media",
     "delete_webhook",
+    "empty_trash",
     "get_media",
     "get_media_count",
     "get_media_settings",
     "get_total_storage",
     "list_media",
+    "list_trash",
     "list_webhooks",
+    "restore_media",
     "seal_media",
     "test_webhook",
     "update_media",
@@ -237,6 +241,27 @@ export async function runMcpIntegrationTests(
     let failure: unknown;
     const cleanupErrors: unknown[] = [];
     const client = new McpClient(endpoint, apiKey);
+
+    /** Deletes a file for good: delete_media moves sealed files to the
+     * trash (issue #320), so delete_from_trash removes it from there. An
+     * upload never sealed is gone already. */
+    async function deleteForGood(args: JsonObject): Promise<JsonObject> {
+        const deleted = await client.callTool("delete_media", {
+            ...args,
+            confirm: true,
+        });
+        const purged = await client.callToolResult("delete_from_trash", {
+            mediaId: args.mediaId,
+            confirm: true,
+        });
+        if (purged.isError) {
+            assert.equal(
+                object(purged.structuredContent, "tool error").code,
+                "not_found",
+            );
+        }
+        return deleted;
+    }
 
     async function storage(): Promise<Stats> {
         const result = await client.callTool("get_total_storage");
@@ -524,9 +549,8 @@ export async function runMcpIntegrationTests(
             object(unconfirmed.structuredContent, "refusal").details,
             { confirmation: "required" },
         );
-        const signedDelete = await client.callTool("delete_media", {
+        const signedDelete = await deleteForGood({
             mediaId: signedMediaId,
-            confirm: true,
         });
         assert.equal(signedDelete.message, "success");
         pending.delete(signedMediaId);
@@ -623,7 +647,6 @@ export async function runMcpIntegrationTests(
             confirm: true,
         });
         assert.equal(deleted.message, "success");
-        pending.delete(mediaId);
         const missing = await client.callToolResult("get_media", { mediaId });
         assert.equal(
             missing.isError,
@@ -631,8 +654,38 @@ export async function runMcpIntegrationTests(
             "Deleted media must not be retrievable",
         );
         assert.deepEqual(await list(group), []);
+        // In the trash it still takes storage (issue #320).
+        await checkTotals(png.length, 0);
+        const trash = await client.callTool("list_trash", { limit: 100 });
+        assert(Array.isArray(trash.items), "list_trash items");
+        const inTrash = (trash.items as unknown[])
+            .map((item) => object(item, "trash item"))
+            .find((item) => item.mediaId === mediaId);
+        assert(inTrash, "the deleted file is in list_trash");
+        assert.ok(
+            Date.parse(text(inTrash.deleteAt, "deleteAt")) >
+                Date.parse(text(inTrash.trashedAt, "trashedAt")),
+        );
+        const restored = await client.callTool("restore_media", { mediaId });
+        assert.equal(restored.mediaId, mediaId);
+        assert.equal(restored.version, 2);
+        await checkTotals(png.length, 1);
+        const unconfirmedPurge = await client.callToolResult(
+            "delete_from_trash",
+            { mediaId },
+        );
+        assert.equal(unconfirmedPurge.isError, true, "confirm is required");
+        await deleteForGood({ mediaId });
+        pending.delete(mediaId);
+        const gone = await client.callToolResult("restore_media", { mediaId });
+        assert.equal(
+            object(gone.structuredContent, "tool error").code,
+            "not_found",
+        );
         await checkTotals(0, 0);
-        log("PASS delete_media and restored storage/count totals");
+        log(
+            "PASS delete_media moves to the trash; list_trash, restore_media and delete_from_trash; storage/count totals",
+        );
 
         // Unique paths (issue #306): with uniquePath, group is a folder and
         // group + file name is unique per app among sealed media, ignoring
@@ -716,9 +769,8 @@ export async function runMcpIntegrationTests(
             "list_media filtered by folder",
         );
         for (const id of [pathedId, ...drafts]) {
-            await client.callTool("delete_media", {
+            await deleteForGood({
                 mediaId: id,
-                confirm: true,
             });
             pending.delete(id);
         }
@@ -757,9 +809,8 @@ export async function runMcpIntegrationTests(
             assert.equal(swapped.size, nextPng.length);
             assert.equal(swapped.sha256, sha256(nextPng));
         }
-        await client.callTool("delete_media", {
+        await deleteForGood({
             mediaId: replacementId,
-            confirm: true,
         });
         pending.delete(replacementId);
         assert.deepEqual(
@@ -876,9 +927,8 @@ export async function runMcpIntegrationTests(
             ).code,
             "not_found",
         );
-        await client.callTool("delete_media", {
+        await deleteForGood({
             mediaId: swapId,
-            confirm: true,
             ifVersion: 3,
         });
         pending.delete(swapId);
@@ -913,9 +963,8 @@ export async function runMcpIntegrationTests(
         }
         for (const mediaId of pending) {
             try {
-                await client.callTool("delete_media", {
+                await deleteForGood({
                     mediaId,
-                    confirm: true,
                 });
                 pending.delete(mediaId);
                 log(`CLEANUP deleted ${mediaId}`);

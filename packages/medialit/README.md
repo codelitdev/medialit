@@ -168,12 +168,19 @@ Lists media files with pagination and filtering options.
 
 ### `delete(mediaId: string, condition?: { ifVersion?: number | "*" }): Promise<void>`
 
-Deletes a media file.
+Moves a sealed file to the trash, where `restore()` brings it back for 30 days. An upload that was never sealed is permanently deleted.
 
 #### Parameters:
 
 - `mediaId`: ID of the media to delete
 - `condition.ifVersion` (optional): delete only if the file is still at this `version`. Otherwise it throws a `PreconditionFailedError` with the current `version`. `update()` and `replace()` take `ifVersion` too.
+
+### Trash
+
+- `listTrash(page?, limit?): Promise<Trash>`: deleted files, most recently deleted first, each with `trashedAt` and `deleteAt`, plus the trash's `total` and `size` in bytes. Files in the trash count toward storage.
+- `restore(mediaId): Promise<Media>`: brings a file back with the same ID and URLs. Fails when its unique path is taken now.
+- `deleteFromTrash(mediaId): Promise<void>`: permanently deletes a file in the trash.
+- `emptyTrash(): Promise<{ deleted: number; failed: number }>`: permanently deletes everything in the trash.
 
 ### `getCount(): Promise<number>`
 

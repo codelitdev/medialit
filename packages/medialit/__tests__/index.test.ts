@@ -597,4 +597,57 @@ describe("MediaLit", () => {
             );
         });
     });
+    describe("trash", () => {
+        function respond(status: number, body: unknown) {
+            const calls: Array<[string, RequestInit]> = [];
+            global.fetch = mock.fn(async (url: string, init: RequestInit) => {
+                calls.push([url, init]);
+                return {
+                    ok: status < 400,
+                    status,
+                    json: async () => body,
+                } as Response;
+            }) as any;
+            return calls;
+        }
+        const client = () =>
+            new MediaLit({ apiKey: mockApiKey, endpoint: mockEndpoint });
+
+        test("lists, restores, deletes from and empties the trash", async () => {
+            const calls = respond(200, { items: [], total: 0, size: 0 });
+            assert.deepStrictEqual(await client().listTrash(2, 5), {
+                items: [],
+                total: 0,
+                size: 0,
+            });
+            await client().restore("m1");
+            await client().deleteFromTrash("m1");
+            await client().emptyTrash();
+            assert.deepStrictEqual(
+                calls.map(([url, init]) => `${init.method} ${url}`),
+                [
+                    `POST ${mockEndpoint}/media/trash`,
+                    `POST ${mockEndpoint}/media/trash/restore/m1`,
+                    `DELETE ${mockEndpoint}/media/trash/delete/m1`,
+                    `DELETE ${mockEndpoint}/media/trash`,
+                ],
+            );
+            assert.deepStrictEqual(JSON.parse(calls[0][1].body as string), {
+                page: 2,
+                limit: 5,
+            });
+        });
+
+        test("refuses bad media IDs and reports failures", async () => {
+            respond(409, { error: "A file already exists at path" });
+            await assert.rejects(
+                client().restore("../x"),
+                /Invalid media ID|media ID/i,
+            );
+            await assert.rejects(
+                client().restore("m1"),
+                /A file already exists at path/,
+            );
+        });
+    });
 });

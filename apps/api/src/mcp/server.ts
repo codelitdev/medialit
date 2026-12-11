@@ -43,7 +43,7 @@ export function createMedialitMcp(): McpServerKit<MedialitMcpContext> {
         description:
             "MediaLit MCP server — manage media files, storage, and upload settings for one MediaLit app: the app picked when the client was authorized, or the API key's app. Supports listing, inspecting, deleting, and sealing media items, checking the connected account and app (whoami), querying storage usage, generating upload signatures, configuring media processing settings, and managing webhook endpoints that are told when processing finishes.",
         instructions:
-            "Every tool acts on one MediaLit app; whoami shows which. Uploads are temporary until sealed. Deleting and sealing media can't be undone: confirm the target with the user, then pass confirm: true.",
+            "Every tool acts on one MediaLit app; whoami shows which. Uploads are temporary until sealed. Deleting media moves it to the trash, where restore_media brings it back for 30 days. Deleting, deleting from the trash and sealing need the user's go-ahead: confirm the target with the user, then pass confirm: true.",
         authenticate: authenticateMcpRequest,
         resolveContext: resolveMcpContext,
         onError: ({ error, source }) => captureException({ error, source }),

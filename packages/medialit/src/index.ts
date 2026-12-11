@@ -1,4 +1,4 @@
-import type { Media, MediaChanges } from "./types";
+import type { Media, MediaChanges, Trash } from "./types";
 import { readFile } from "fs/promises";
 import { basename } from "path";
 import { Readable } from "stream";
@@ -246,6 +246,13 @@ export class MediaLit {
             : `${this.endpoint}/media/${mediaId}`;
     }
 
+    private trashUrl(action: "restore" | "delete", mediaId: string) {
+        if (typeof mediaId !== "string" || !/^[A-Za-z0-9_-]+$/.test(mediaId)) {
+            throw new Error(INVALID_MEDIA_ID);
+        }
+        return `${this.endpoint}/media/trash/${action}/${mediaId}`;
+    }
+
     private authHeaders(): Record<string, string> {
         return this.accessToken
             ? { authorization: `Bearer ${this.accessToken}` }
@@ -371,8 +378,9 @@ export class MediaLit {
         return response.json();
     }
 
-    /** Deletes a file. With `ifVersion`, throws `PreconditionFailedError`
-     * when the file changed since, or is gone. */
+    /** Deletes a file: a sealed file moves to the trash, where `restore`
+     * brings it back for 30 days. With `ifVersion`, throws
+     * `PreconditionFailedError` when the file changed since, or is gone. */
     async delete(
         mediaId: string,
         condition: WriteCondition = {},
@@ -387,6 +395,67 @@ export class MediaLit {
         });
 
         if (!response.ok) await throwFailure(response, "Deletion failed");
+    }
+
+    /** A page of the trash, most recently deleted first, with how many
+     * files and bytes it holds. */
+    async listTrash(page: number = 1, limit: number = 10): Promise<Trash> {
+        const response = await fetch(`${this.endpoint}/media/trash`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+            body: JSON.stringify({ page, limit }),
+        });
+
+        if (!response.ok) await throwFailure(response, "Failed to list trash");
+
+        return response.json();
+    }
+
+    /** Brings a file back from the trash with the same ID, URLs, group and
+     * name, and returns it. Fails when its unique path is taken now. */
+    async restore(mediaId: string): Promise<Media> {
+        const response = await fetch(this.trashUrl("restore", mediaId), {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+        });
+
+        if (!response.ok) await throwFailure(response, "Restore failed");
+
+        return response.json();
+    }
+
+    /** Permanently deletes a file in the trash. */
+    async deleteFromTrash(mediaId: string): Promise<void> {
+        const response = await fetch(this.trashUrl("delete", mediaId), {
+            method: "DELETE",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+        });
+
+        if (!response.ok) await throwFailure(response, "Deletion failed");
+    }
+
+    /** Permanently deletes everything in the trash. */
+    async emptyTrash(): Promise<{ deleted: number; failed: number }> {
+        const response = await fetch(`${this.endpoint}/media/trash`, {
+            method: "DELETE",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+        });
+
+        if (!response.ok) await throwFailure(response, "Failed to empty trash");
+
+        return response.json();
     }
 
     /** Seals a temporary upload so it is kept. `options.processing`
@@ -685,6 +754,8 @@ export type {
     MediaMetadata,
     MediaProcessing,
     ProcessingStatus,
+    Trash,
+    TrashItem,
 } from "./types";
 export { createSignatureHandler } from "./signature-handler";
 export type {

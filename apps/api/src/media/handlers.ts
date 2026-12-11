@@ -2,6 +2,7 @@ import Joi from "joi";
 import { NOT_ENOUGH_STORAGE, NOT_FOUND, SUCCESS } from "../config/strings";
 import logger from "../services/log";
 import mediaService from "./service";
+import * as trash from "./trash";
 import { getMediaCount as getCount } from "./queries";
 import { maxUploadFor } from "../billing/entitlements";
 import { storageStats } from "../billing/usage";
@@ -22,6 +23,7 @@ import { getSignatureFromReq } from "../signature/utils";
 import {
     getMediaSchema,
     mediaChangesSchema,
+    trashQuerySchema,
     sealMediaSchema,
     updateMediaSchema,
     uploadMediaSchema,
@@ -476,4 +478,95 @@ function logContext(req: any): { app_id?: string; media_id?: string } {
         ...(req.appId ? { app_id: String(req.appId) } : {}),
         ...(typeof mediaId === "string" ? { media_id: mediaId } : {}),
     };
+}
+
+/** Lists the app's trash (issue #320). */
+export async function listTrash(req: any, res: any) {
+    const filters =
+        req.body && Object.keys(req.body).length > 0 ? req.body : req.query;
+    const { error, value } = trashQuerySchema.validate({
+        page: filters?.page,
+        limit: filters?.limit,
+    });
+    if (error) return res.status(400).json({ error: error.message });
+    try {
+        const result = await trash.listTrash({
+            userId: req.user.id,
+            appId: req.appId,
+            page: value.page,
+            limit: value.limit,
+        });
+        return res.status(200).json(result);
+    } catch (err: any) {
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+}
+
+/** Restores a media from the trash and returns it. */
+export async function restoreTrashed(req: any, res: any) {
+    const { mediaId } = req.params;
+    try {
+        await trash.restoreMedia({
+            userId: req.user.id,
+            appId: req.appId,
+            mediaId,
+        });
+        const media = await mediaService.getMediaDetails({
+            userId: req.user.id,
+            appId: req.appId,
+            mediaId,
+        });
+        if (!media) return res.status(404).json({ error: NOT_FOUND });
+        res.set("ETag", versionETag(media.version));
+        return res.status(200).json(media);
+    } catch (err: any) {
+        if (err instanceof trash.TrashedMediaNotFoundError) {
+            return res.status(404).json({ error: err.message });
+        }
+        if (err instanceof PathTakenError) {
+            return res.status(409).json(await pathTakenBody(err, req.appId));
+        }
+        if (err instanceof MediaBusyError) {
+            return res.status(409).json({ error: err.message });
+        }
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+}
+
+/** Permanently deletes a media in the trash. */
+export async function deleteTrashed(req: any, res: any) {
+    const { mediaId } = req.params;
+    try {
+        await trash.deleteTrashedMedia({
+            userId: req.user.id,
+            appId: req.appId,
+            mediaId,
+        });
+        return res.status(200).json({ message: SUCCESS });
+    } catch (err: any) {
+        if (err instanceof trash.TrashedMediaNotFoundError) {
+            return res.status(404).json({ error: err.message });
+        }
+        if (err instanceof MediaBusyError) {
+            return res.status(409).json({ error: err.message });
+        }
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+}
+
+/** Permanently deletes everything in the app's trash. */
+export async function emptyTrash(req: any, res: any) {
+    try {
+        const result = await trash.emptyTrash({
+            userId: req.user.id,
+            appId: req.appId,
+        });
+        return res.status(200).json(result);
+    } catch (err: any) {
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
 }

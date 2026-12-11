@@ -35,6 +35,10 @@
             "description": "Upload, list, and manage media resources."
         },
         {
+            "name": "Trash",
+            "description": "Deleted files wait in the trash for 30 days, where they can be restored or permanently deleted."
+        },
+        {
             "name": "Media processing",
             "description": "How new uploads are processed: WebP conversion and its quality, and thumbnail sizes."
         },
@@ -1860,7 +1864,7 @@
             "delete": {
                 "tags": ["Media"],
                 "summary": "Delete Media",
-                "description": "Permanently delete a media file.",
+                "description": "Move a sealed file to the trash. It disappears from lists, counts and Get Media Details at once, its path is free, and the changes feed reports a delete. Its public URL stops serving at once, though a CDN can keep serving a cached copy until it expires. It still counts toward storage until it is permanently deleted: restore it or delete it from the trash, or it is permanently deleted after 30 days. An upload that was never sealed is permanently deleted at once.",
                 "parameters": [
                     {
                         "name": "mediaId",
@@ -1973,6 +1977,384 @@
                     }
                 ],
                 "operationId": "deleteMedia"
+            }
+        },
+        "/media/trash": {
+            "post": {
+                "tags": ["Trash"],
+                "summary": "List Trash",
+                "description": "The files in the app\\'s trash, most recently deleted first, with how many there are and how many bytes they take. Each is permanently deleted at deleteAt.",
+                "responses": {
+                    "200": {
+                        "description": "A page of the trash",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TrashResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TrashQuery"
+                            }
+                        }
+                    }
+                },
+                "operationId": "listTrash"
+            },
+            "delete": {
+                "tags": ["Trash"],
+                "summary": "Empty Trash",
+                "description": "Permanently delete every file in the app\\'s trash. This frees their storage and cannot be undone.",
+                "responses": {
+                    "200": {
+                        "description": "How many files were deleted, and how many could not be",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "deleted": {
+                                            "type": "integer",
+                                            "example": 12
+                                        },
+                                        "failed": {
+                                            "type": "integer",
+                                            "example": 0
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "emptyTrash"
+            }
+        },
+        "/media/trash/restore/{mediaId}": {
+            "post": {
+                "tags": ["Trash"],
+                "summary": "Restore Media",
+                "description": "Bring a file back from the trash with the same mediaId, URLs, group and name. Its version goes up by one, and the changes feed reports it as an upsert.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The restored file. The ETag header is its version.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "The trash has no such file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The file asked for a unique path, and another file is there now; existing names it. Or another change to the file is in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PathTaken"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "restoreMedia"
+            }
+        },
+        "/media/trash/delete/{mediaId}": {
+            "delete": {
+                "tags": ["Trash"],
+                "summary": "Delete From Trash",
+                "description": "Permanently delete a file in the trash. This frees its storage and cannot be undone.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Permanently deleted",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "success"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "The trash has no such file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Another change to the file is in progress",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "deleteFromTrash"
             }
         }
     },
@@ -2416,6 +2798,115 @@
                         "description": "Only changes in this folder or a folder below it, ignoring case, matched like the folder filter of POST /media/get"
                     }
                 },
+                "additionalProperties": false
+            },
+            "TrashQuery": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Files per page, up to 100. Default 10."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "TrashResponse": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "mediaId": {
+                                    "type": "string"
+                                },
+                                "originalFileName": {
+                                    "type": "string"
+                                },
+                                "mimeType": {
+                                    "type": "string"
+                                },
+                                "size": {
+                                    "type": "number",
+                                    "format": "float"
+                                },
+                                "sha256": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "nullable": true,
+                                    "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                                },
+                                "uniquePath": {
+                                    "type": "boolean",
+                                    "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                                },
+                                "version": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                                },
+                                "access": {
+                                    "type": "string",
+                                    "enum": ["public", "private"]
+                                },
+                                "caption": {
+                                    "type": "string"
+                                },
+                                "group": {
+                                    "type": "string"
+                                },
+                                "createdAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                },
+                                "thumbnail": {
+                                    "type": "string",
+                                    "description": "A signed URL of the thumbnail while the file is in the trash"
+                                },
+                                "trashedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                },
+                                "deleteAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "description": "When the file is permanently deleted"
+                                }
+                            },
+                            "required": [
+                                "mediaId",
+                                "originalFileName",
+                                "mimeType",
+                                "size",
+                                "sha256",
+                                "uniquePath",
+                                "version",
+                                "access",
+                                "createdAt",
+                                "trashedAt",
+                                "deleteAt"
+                            ],
+                            "additionalProperties": false
+                        }
+                    },
+                    "total": {
+                        "type": "integer",
+                        "description": "How many files the trash holds"
+                    },
+                    "size": {
+                        "type": "number",
+                        "format": "float",
+                        "description": "Bytes the trash takes, counted toward storage like other files"
+                    }
+                },
+                "required": ["items", "total", "size"],
                 "additionalProperties": false
             },
             "MediaChangesResponse": {

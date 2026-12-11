@@ -27,6 +27,7 @@ export interface Flags {
     path?: string;
     dir?: string;
     temp?: boolean;
+    yes?: boolean;
     page?: string;
     limit?: string;
     browser?: boolean;
@@ -459,7 +460,85 @@ export async function remove(ids: string[], flags: Flags): Promise<void> {
     const ifVersion = versionFlag(flags);
     const { client } = await getClient(flags.endpoint);
     await client.delete(id, { ifVersion });
-    output(flags, { deleted: true, mediaId: id }, () => `Deleted ${id}.`);
+    output(
+        flags,
+        { deleted: true, mediaId: id },
+        () =>
+            `Moved ${id} to the trash. \`medialit trash restore ${id}\` brings it back.`,
+    );
+}
+
+const TRASH_USAGE =
+    "Usage: medialit trash [ls|restore <id>|rm <id>|empty --yes]. Run `medialit --help`.";
+
+/** `medialit trash` lists deleted files; `restore` brings one back, and
+ * `rm` and `empty` delete permanently. */
+export async function trash(args: string[], flags: Flags): Promise<void> {
+    const [action = "ls", ...rest] = args;
+    const { client } = await getClient(flags.endpoint);
+    switch (action) {
+        case "ls":
+        case "list": {
+            if (rest.length > 0) throw new Error(TRASH_USAGE);
+            const page = await client.listTrash(
+                Number(flags.page || 1),
+                Number(flags.limit || 20),
+            );
+            output(flags, page, () =>
+                page.items.length
+                    ? [
+                          table(
+                              page.items.map((m) => [
+                                  m.mediaId,
+                                  m.access,
+                                  formatBytes(m.size),
+                                  `deleted ${m.trashedAt.slice(0, 10)}`,
+                                  displayName(m),
+                              ]),
+                          ),
+                          `${page.total} in the trash, ${formatBytes(page.size)}. Each is permanently deleted 30 days after it was deleted.`,
+                      ].join("\n")
+                    : "The trash is empty.",
+            );
+            return;
+        }
+        case "restore": {
+            const id = requireId(rest);
+            const media = await client.restore(id);
+            output(flags, media, () => `Restored ${id}: ${media.file}`);
+            return;
+        }
+        case "rm":
+        case "delete": {
+            const id = requireId(rest);
+            await client.deleteFromTrash(id);
+            output(
+                flags,
+                { deleted: true, mediaId: id },
+                () => `Permanently deleted ${id}.`,
+            );
+            return;
+        }
+        case "empty": {
+            if (rest.length > 0) throw new Error(TRASH_USAGE);
+            if (!flags.yes) {
+                throw new Error(
+                    "This permanently deletes everything in the trash. Pass --yes to go ahead.",
+                );
+            }
+            const result = await client.emptyTrash();
+            output(flags, result, () =>
+                result.failed
+                    ? `Permanently deleted ${result.deleted} files; ${result.failed} could not be deleted.`
+                    : `Permanently deleted ${result.deleted} files.`,
+            );
+            return;
+        }
+        default:
+            throw new Error(
+                `Unknown trash command "${action}". ${TRASH_USAGE}`,
+            );
+    }
 }
 
 const SETTINGS_USAGE =

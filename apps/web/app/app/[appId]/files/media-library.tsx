@@ -158,8 +158,8 @@ export default function MediaLibrary({
                     description: `${data.deleted} deleted, ${data.failed} failed`,
                 });
             } else {
-                toast.success("Deleted", {
-                    description: `${data.deleted} ${data.deleted === 1 ? "file" : "files"} deleted`,
+                toast.success("Moved to Trash", {
+                    description: `${data.deleted} ${data.deleted === 1 ? "file" : "files"} can be restored for 30 days`,
                 });
             }
             setSelection({ key: mediaSelectionKey, ids: new Set() });
@@ -349,8 +349,9 @@ export default function MediaLibrary({
                             {selectedCount === 1 ? "file" : "files"}?
                         </DialogTitle>
                         <DialogDescription>
-                            This permanently removes the selected files from
-                            storage. This can’t be undone.
+                            They move to the Trash, where you can restore them
+                            for 30 days. After that they are permanently
+                            deleted.
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter>

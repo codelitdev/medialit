@@ -423,13 +423,35 @@ export async function runIntegrationTests(
         return track(JSON.parse(text(response.headers.get("media"), "media")));
     }
 
+    /** Deletes a file of this run for good: a delete moves sealed files
+     * to the trash (issue #320), so it is deleted from there too. */
     async function deleteRunMedia(mediaId: string): Promise<void> {
         await api(
             `media/delete/${encodeURIComponent(mediaId)}`,
             undefined,
             "DELETE",
         );
+        await purgeFromTrash(mediaId);
         pending.delete(mediaId);
+    }
+
+    /** Deletes a file in the trash for good. 404: it isn't there, as for an
+     * upload never sealed. */
+    async function purgeFromTrash(mediaId: string): Promise<void> {
+        const response = await fetchWithRateLimit(
+            url(`media/trash/delete/${encodeURIComponent(mediaId)}`),
+            () => ({
+                method: "DELETE",
+                headers: { "x-medialit-apikey": apiKey! },
+                redirect: "error",
+                signal: AbortSignal.timeout(30_000),
+            }),
+            log,
+        );
+        assert(
+            response.status === 200 || response.status === 404,
+            `delete from trash: HTTP ${response.status}`,
+        );
     }
 
     async function sealRunMedia(media: JsonObject): Promise<JsonObject> {
@@ -1181,6 +1203,7 @@ export async function runIntegrationTests(
             4,
         );
         await conditional("DELETE", mediaId, '"4"', 200);
+        await purgeFromTrash(mediaId);
         pending.delete(mediaId);
         assert.equal(
             (await conditional("DELETE", mediaId, '"4"', 412)).version,
@@ -1193,6 +1216,200 @@ export async function runIntegrationTests(
     }
 
     /** The /settings/webhooks routes. A 400 means the URL was refused. */
+    /** Fetches `target` until it answers `status`, for up to `ms`: a CDN
+     * may keep a copy, or a miss, for a few seconds. */
+    async function eventually(
+        target: string,
+        accept: (status: number) => boolean,
+        ms = 30_000,
+    ): Promise<Response> {
+        const deadline = Date.now() + ms;
+        for (;;) {
+            const response = await fetch(target, {
+                signal: AbortSignal.timeout(30_000),
+            });
+            if (accept(response.status) || Date.now() > deadline) {
+                return response;
+            }
+            await response.arrayBuffer().catch(() => undefined);
+            await new Promise((resolve) => setTimeout(resolve, 2000));
+        }
+    }
+
+    /** The trash (issue #320): a delete moves a sealed file to the trash,
+     * where it can be restored with the same ID and URL, or deleted for
+     * good. */
+    async function checkTrash(): Promise<void> {
+        const folder = `/${group}/Trash`;
+        const storageBefore = (await stats()).storage;
+        const start = await drainChanges(folder);
+
+        // A public form-data upload and a private tus one. Their URLs are not
+        // fetched before the delete, so no CDN holds a copy.
+        const form = new FormData();
+        form.set("group", folder);
+        form.set("uniquePath", "true");
+        form.set("access", "public");
+        form.set(
+            "file",
+            new Blob([Uint8Array.from(png)], { type: "image/png" }),
+            "Keep.png",
+        );
+        const kept = await sealRunMedia(
+            track(
+                await (
+                    await request(url("media/create"), {
+                        method: "POST",
+                        headers: { "x-medialit-apikey": apiKey! },
+                        body: form,
+                    })
+                ).json(),
+            ),
+        );
+        const keptId = text(kept.mediaId, "mediaId");
+        const keptFile = text(kept.file, "file URL");
+        const viaTus = await sealRunMedia(
+            await tusFinish(await tusCreateAt(folder, "Tus.png", 201)),
+        );
+        const tusId = text(viaTus.mediaId, "mediaId");
+        const afterUploads = await drainChanges(folder, start.cursor);
+        const storageWithBoth = (await stats()).storage;
+
+        for (const mediaId of [keptId, tusId]) {
+            assert.equal(
+                object(
+                    await api(
+                        `media/delete/${encodeURIComponent(mediaId)}`,
+                        undefined,
+                        "DELETE",
+                    ),
+                ).message,
+                "success",
+            );
+            await request(
+                url(`media/get/${encodeURIComponent(mediaId)}`),
+                { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
+                404,
+            );
+        }
+        assert.deepEqual(await list({ folder }), []);
+        assert.equal((await stats()).storage, storageWithBoth);
+        const gone = await eventually(keptFile, (status) => status !== 200);
+        assert.notEqual(gone.status, 200, "a trashed file's URL still serves");
+        const afterDelete = await drainChanges(folder, afterUploads.cursor);
+        assert.deepEqual(afterDelete.changes.map(describeChange).sort(), [
+            "delete Keep.png",
+            "delete Tus.png",
+        ]);
+        log(
+            "PASS trash: a delete hides the file and stops its URL; storage still counts it; the feed reports a delete",
+        );
+
+        const trash = object(await api("media/trash", { limit: 100 }));
+        assert(Array.isArray(trash.items), "trash items must be an array");
+        const trashed = (trash.items as unknown[])
+            .map((item) => object(item))
+            .find((item) => item.mediaId === keptId);
+        assert(trashed, "the deleted file is in the trash");
+        assert.equal(trashed.originalFileName, "Keep.png");
+        assert.ok(
+            Date.parse(text(trashed.deleteAt, "deleteAt")) -
+                Date.parse(text(trashed.trashedAt, "trashedAt")) >=
+                29 * 24 * 60 * 60 * 1000,
+        );
+        assert.ok(integer(trash.total, "total") >= 2);
+        if (trashed.thumbnail) {
+            const thumb = await fetch(text(trashed.thumbnail, "thumbnail"), {
+                signal: AbortSignal.timeout(30_000),
+            });
+            assert.equal(thumb.status, 200, "trash thumbnail");
+        }
+        log("PASS trash: the trash lists the file, with when it goes for good");
+
+        // Its path is free: another file takes it, and the restore is refused.
+        const blocker = await sealRunMedia(
+            await formUploadAt(folder, "KEEP.png", 200),
+        );
+        const refused = await request(
+            url(`media/trash/restore/${encodeURIComponent(keptId)}`),
+            { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
+            409,
+        );
+        assert.equal(
+            object(object(await refused.json()).existing).mediaId,
+            blocker.mediaId,
+        );
+        await deleteRunMedia(text(blocker.mediaId, "mediaId"));
+        log(
+            "PASS trash: a restore is refused while another file holds its path",
+        );
+
+        for (const [mediaId, before] of [
+            [keptId, kept],
+            [tusId, viaTus],
+        ] as const) {
+            const restored = object(
+                await api(`media/trash/restore/${encodeURIComponent(mediaId)}`),
+            );
+            assert.equal(restored.mediaId, mediaId);
+            assert.equal(restored.version, integer(before.version, "v") + 1);
+            assert.equal(restored.size, before.size);
+            assert.equal(restored.sha256, before.sha256);
+            assert.equal(urlPath(restored.file), urlPath(before.file));
+            const response = await eventually(
+                text(restored.file, "file URL"),
+                (status) => status === 200,
+            );
+            assert.equal(response.status, 200, "restored file download");
+            const bytes = Buffer.from(await response.arrayBuffer());
+            assert.equal(sha256(bytes), restored.sha256);
+            if (restored.mimeType === "image/png") assert.deepEqual(bytes, png);
+            if (restored.thumbnail) {
+                const thumb = await eventually(
+                    text(restored.thumbnail, "thumbnail"),
+                    (status) => status === 200,
+                );
+                assert.equal(thumb.status, 200, "restored thumbnail");
+            }
+        }
+        const afterRestore = await drainChanges(folder, afterDelete.cursor);
+        assert.deepEqual(
+            afterRestore.changes
+                .map(describeChange)
+                .filter((change) => !change.includes("KEEP"))
+                .sort(),
+            ["upsert Keep.png", "upsert Tus.png"],
+        );
+        log(
+            "PASS trash: a restore brings back the same ID, URL, bytes and thumbnail (form-data and tus); the feed reports an upsert",
+        );
+
+        // Deleting from the trash is for good.
+        await api(
+            `media/delete/${encodeURIComponent(keptId)}`,
+            undefined,
+            "DELETE",
+        );
+        await request(url(`media/trash/delete/${encodeURIComponent(keptId)}`), {
+            method: "DELETE",
+            headers: { "x-medialit-apikey": apiKey! },
+        });
+        pending.delete(keptId);
+        await request(
+            url(`media/trash/delete/${encodeURIComponent(keptId)}`),
+            { method: "DELETE", headers: { "x-medialit-apikey": apiKey! } },
+            404,
+        );
+        await request(
+            url(`media/trash/restore/${encodeURIComponent(keptId)}`),
+            { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
+            404,
+        );
+        await deleteRunMedia(tusId);
+        assert.equal((await stats()).storage, storageBefore);
+        log("PASS trash: deleting from the trash frees the storage for good");
+    }
+
     function webhookClient(): WebhookClient {
         async function call(action: string, body: JsonObject) {
             const response = await fetchWithRateLimit(
@@ -1350,17 +1567,24 @@ export async function runIntegrationTests(
                 ).message,
                 "success",
             );
-            pending.delete(mediaId);
             await request(
                 url(`media/get/${encodeURIComponent(mediaId)}`),
                 { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
                 404,
             );
+            // In the trash it still takes storage (issue #320)...
+            await checkTotals(
+                png.length * (uploads.length - index),
+                uploads.length - index - 1,
+            );
+            // ...until it is deleted from there.
+            await purgeFromTrash(mediaId);
+            pending.delete(mediaId);
             await checkTotals(
                 png.length * (uploads.length - index - 1),
                 uploads.length - index - 1,
             );
-            log(`PASS delete ${mediaId} and storage increment`);
+            log(`PASS delete ${mediaId} to the trash, then for good`);
         }
         assert.deepEqual(await list({ group }), []);
 
@@ -1368,6 +1592,7 @@ export async function runIntegrationTests(
         await checkChanges();
         await checkReplace();
         await checkConditional();
+        await checkTrash();
 
         await checkWebhooks(webhookClient(), group, log);
     } catch (error) {
@@ -1376,12 +1601,7 @@ export async function runIntegrationTests(
         // Continue cleanup after individual failures; never delete preexisting media.
         for (const mediaId of pending) {
             try {
-                await api(
-                    `media/delete/${encodeURIComponent(mediaId)}`,
-                    undefined,
-                    "DELETE",
-                );
-                pending.delete(mediaId);
+                await deleteRunMedia(mediaId);
                 log(`CLEANUP deleted ${mediaId}`);
             } catch (error) {
                 cleanupErrors.push(error);

@@ -41,6 +41,8 @@ export type LockedMedia = {
     mimeType: string;
     /** `main.{ext}`, or `main.webp` after WebP conversion. */
     fileName: string;
+    /** In the trash (issue #320): nothing of it may be published. */
+    trashed: boolean;
 };
 
 /** Thumbnails are public for every media item; other derivatives only for
@@ -115,7 +117,8 @@ export async function lockMedia(
         sql`SELECT id, media_id AS "mediaId", user_id AS "userId",
                 app_id AS "appId", temp, access_control AS "accessControl",
                 processing_status AS "processingStatus",
-                mime_type AS "mimeType", file_name AS "fileName"
+                mime_type AS "mimeType", file_name AS "fileName",
+                trashed_at IS NOT NULL AS trashed
             FROM media WHERE id = ${mediaRowId}
             ${options.lock === false ? sql`` : sql`FOR UPDATE`}`,
     );
@@ -201,9 +204,12 @@ export async function markThumbnailPublic(
 /** Ready derivatives still in the private bucket that should be public. */
 export async function unpublishedDerivatives(
     db: Executor,
-    media: Pick<LockedMedia, "id" | "temp" | "accessControl">,
+    media: Pick<LockedMedia, "id" | "temp" | "accessControl"> & {
+        trashed?: boolean;
+    },
 ): Promise<DerivativeRecord[]> {
-    if (media.temp) return [];
+    // Trashed media publishes when it is restored.
+    if (media.temp || media.trashed) return [];
     const ready = await rows<DerivativeRecord>(
         db,
         sql`SELECT ${DERIVATIVE_COLUMNS} FROM derivatives d

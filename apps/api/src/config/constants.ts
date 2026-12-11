@@ -70,6 +70,13 @@ export const TEMP_MEDIA_EXPIRATION_HOURS = process.env
 /** How long the changes feed keeps deletes. A client whose cursor is older
  * gets 410 and syncs again from the start. */
 export const MEDIA_CHANGES_RETENTION_DAYS = 30;
+/** How long deleted media stays in the trash before it is removed for good
+ * (issue #320). */
+export const MEDIA_TRASH_RETENTION_DAYS =
+    process.env.MEDIA_TRASH_RETENTION_DAYS &&
+    +process.env.MEDIA_TRASH_RETENTION_DAYS > 0
+        ? +process.env.MEDIA_TRASH_RETENTION_DAYS
+        : 30;
 export const MEDIA_CHANGES_DEFAULT_LIMIT = 100;
 export const MEDIA_CHANGES_MAX_LIMIT = 1000;
 export const DISABLE_TAGGING = process.env.DISABLE_TAGGING === "true";

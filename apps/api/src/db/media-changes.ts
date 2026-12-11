@@ -4,7 +4,7 @@
  * triggers (migration 0020) number the changes; this module reads them and
  * prunes old deletes.
  */
-import { and, asc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb, type AppDb } from "./client.js";
 import { folderCondition, mapMedia, type MediaRecord } from "./repository.js";
 import { media, mediaChangeCounters, mediaTombstones } from "./schema/index.js";
@@ -69,6 +69,7 @@ export async function listMediaChanges(
         eq(media.appId, input.appId),
         eq(media.userId, input.userId),
         eq(media.temp, false),
+        isNull(media.trashedAt),
         sql`(${media.changeSeq}, ${media.mediaId}) > ${after}`,
     ];
     if (input.folder) mediaFilters.push(folderCondition(input.folder));

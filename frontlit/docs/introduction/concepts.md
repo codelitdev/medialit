@@ -86,7 +86,21 @@ Send the version you last saw with a change, and MediaLit makes the change only 
 - To **move, rename, re-caption or delete** a file only at a version, send `If-Match: "3"` with `PATCH /media/{mediaId}` or `DELETE /media/delete/{mediaId}`. `If-Match: *` only checks that the file still exists. In the Node SDK, pass `{ ifVersion: 3 }` to `update()` or `delete()`; over MCP, the `ifVersion` input of `update_media` and `delete_media`; in the CLI, `--if-version 3`.
 - To **replace** a file only at a version, send `replacesVersion` with `replaces`: a form field on `POST /media/create` or metadata on a [resumable upload](#resumable-uploads). In the Node SDK, pass `ifVersion` to `replace()`; with `@medialit/uploader`, `replacesVersion`; over MCP, the `replacesVersion` input of `upload_media`; in the CLI, `medialit upload <file> --replace <id> --if-version 3`. MediaLit checks the version when the upload starts and again when it is sealed.
 - When the file has changed, the write fails with `412 Precondition Failed`, and the body has the file's current `version`, or `null` if it was deleted: `{ "error": "…", "version": 4 }`. Fetch the file again, then decide: retry the change, keep both copies, or ask the person. The SDK throws a `PreconditionFailedError` with `version`; MCP tools return a `conflict` with the reason `version_mismatch`.
-- A move, rename or re-caption fails with `409` while a replacement of the file is being sealed, or while a delete with `If-Match` removes it. Try again once it is done.
+- A move, rename or re-caption fails with `409` while a replacement of the file is being sealed, or while a delete or restore moves its files. Try again once it is done.
+
+## Trash
+
+Deleting a sealed file moves it to the app's trash instead of removing it, so a mistaken delete, from your app, a sync client or an agent, can be undone for 30 days.
+
+- A file in the trash is gone from lists, counts and `POST /media/get/{mediaId}`, its path is free for another file, and the [changes feed](#changes-feed) reports a `delete`.
+- Its public URL stops serving at once. A CDN in front of MediaLit can keep serving a copy it cached until the copy expires, 5 minutes by default. Private files get no new signed URLs.
+- It still counts toward your storage until it is permanently deleted.
+- `POST /media/trash/restore/{mediaId}` brings it back with the same `mediaId`, URLs, group and name, and its `version` goes up by one. The changes feed reports an `upsert`. If the file had a [unique path](#unique-paths) and another file is there now, the restore fails with `409`, naming that file in `existing`.
+- `POST /media/trash` lists the trash, most recently deleted first, with `trashedAt` and `deleteAt` for each file, and the trash's `total` and `size`.
+- `DELETE /media/trash/delete/{mediaId}` permanently deletes one file, and `DELETE /media/trash` empties the trash. Both free the storage and can't be undone.
+- 30 days after it was deleted, MediaLit permanently deletes a file in the trash.
+
+Uploads that were never sealed are permanently deleted straight away, as before. In the Node SDK, use `listTrash()`, `restore()`, `deleteFromTrash()` and `emptyTrash()`; over MCP, `list_trash`, `restore_media`, `delete_from_trash` and `empty_trash`; in the CLI, `medialit trash`. The dashboard has a **Trash** page.
 
 ## Upload signatures
 
