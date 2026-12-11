@@ -39,6 +39,8 @@ export interface Flags {
     webp?: string;
     webpQuality?: string;
     captions?: string;
+    replace?: string;
+    name?: string;
 }
 
 export async function login(flags: Flags): Promise<void> {
@@ -168,6 +170,7 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
         );
     }
     if (!paths.length) throw new Error("Pass at least one file to upload.");
+    if (flags.replace !== undefined) checkReplaceFlags(paths, flags);
     if (flags.path !== undefined && flags.dir !== undefined) {
         throw new Error("Pass --path or --dir, not both.");
     }
@@ -193,9 +196,12 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
 
         const target = uploadTarget(basename(path), flags);
         const fileName = target.fileName;
+        const replaces = flags.replace;
         const media = await uploadFile(createReadStream(path), {
             getSignature: async () => ({
-                signature: await client.getSignature({ group: target.group }),
+                signature: await client.getSignature(
+                    replaces ? { replaces } : { group: target.group },
+                ),
                 endpoint,
             }),
             fileName,
@@ -203,6 +209,7 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
             access: flags.public ? "public" : "private",
             caption: flags.caption,
             uniquePath: target.uniquePath,
+            replaces,
             // Chunks let a dropped connection resume instead of restarting.
             chunkSize: 8 * 1024 * 1024,
             onProgress: ({ percentage }) =>
@@ -227,6 +234,31 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
     else if (flags.temp) {
         log(
             "\nThese uploads are temporary. Seal them with `medialit seal <id>` or they are deleted after 24 hours.",
+        );
+    }
+}
+
+/** `--replace <id>` replaces one file's content, which keeps its ID, URL,
+ * path, caption and access, so the flags that set those don't apply. */
+export function checkReplaceFlags(paths: string[], flags: Flags): void {
+    if (!flags.replace?.trim()) {
+        throw new Error("--replace takes the ID of the file to replace.");
+    }
+    if (paths.length !== 1) {
+        throw new Error("--replace replaces one file. Pass one file.");
+    }
+    const conflicting = (
+        [
+            ["--path", flags.path],
+            ["--dir", flags.dir],
+            ["--group", flags.group],
+            ["--caption", flags.caption],
+            ["--public", flags.public],
+        ] as const
+    ).find(([, value]) => value !== undefined && value !== false);
+    if (conflicting) {
+        throw new Error(
+            `${conflicting[0]} doesn't apply with --replace: the file keeps its path, caption and access. Change them with \`medialit update\`.`,
         );
     }
 }
@@ -350,6 +382,56 @@ export async function seal(ids: string[], flags: Flags): Promise<void> {
         sealOptions(flags),
     )) as unknown as UploadedMedia;
     output(flags, media, () => media.file);
+}
+
+/** `medialit update <id>` moves, renames or re-captions a file. Its ID,
+ * URL and content stay. */
+export async function update(ids: string[], flags: Flags): Promise<void> {
+    const id = requireId(ids);
+    const changes = mediaUpdate(flags);
+    const { client } = await getClient(flags.endpoint);
+    const media = (await client.update(
+        id,
+        changes,
+    )) as unknown as UploadedMedia;
+    output(flags, media, () => `${displayName(media)}  ${media.mediaId}`);
+}
+
+/** The update flags as the changes to send. `--path` sets the folder and
+ * name; `--dir` or `--group` the folder or group; `--name` the name;
+ * `--caption ""` clears the caption. */
+export function mediaUpdate(flags: Flags): {
+    group?: string | null;
+    name?: string;
+    caption?: string | null;
+} {
+    const given = [flags.path, flags.dir, flags.group].filter(
+        (value) => value !== undefined,
+    );
+    if (given.length > 1) {
+        throw new Error("Pass one of --path, --dir and --group.");
+    }
+    if (flags.path !== undefined && flags.name !== undefined) {
+        throw new Error("--path sets the name too. Leave out --name.");
+    }
+    const changes: {
+        group?: string | null;
+        name?: string;
+        caption?: string | null;
+    } = {};
+    if (flags.path !== undefined) {
+        const target = uploadTarget("", { path: flags.path });
+        changes.group = target.group;
+        changes.name = target.fileName;
+    }
+    if (flags.dir !== undefined) changes.group = flags.dir;
+    if (flags.group !== undefined) changes.group = flags.group;
+    if (flags.name !== undefined) changes.name = flags.name;
+    if (flags.caption !== undefined) changes.caption = flags.caption || null;
+    if (Object.keys(changes).length === 0) {
+        throw new Error("Pass --path, --dir, --group, --name or --caption.");
+    }
+    return changes;
 }
 
 export async function remove(ids: string[], flags: Flags): Promise<void> {

@@ -158,6 +158,13 @@ export const media = pgTable(
         changeSeq: bigint("change_seq", { mode: "number" })
             .notNull()
             .default(0),
+        /** For a replacement upload (issue #308): the public ID of the
+         * sealed media in the same app whose content it replaces at seal. */
+        replacesMediaId: text("replaces_media_id"),
+        /** When this replacement upload's content went to the media it
+         * replaces. The temp row stays until it expires, so a seal retried
+         * after it committed still answers with the replaced media. */
+        replacedAt: timestamp("replaced_at", { withTimezone: true }),
         /** The token of the seal that holds this media, and when its claim
          * expires. Set only while a seal is converting and copying. */
         sealClaim: text("seal_claim"),
@@ -317,6 +324,10 @@ export const signatures = pgTable(
         signature: text("signature").notNull().unique(),
         validTill: timestamp("valid_till", { withTimezone: true }).notNull(),
         group: text("group_name"),
+        /** Set when the signature was minted to replace one media's
+         * content (issue #308). Only that replacement can use it; a
+         * signature without it can't replace anything. */
+        replacesMediaId: text("replaces_media_id"),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     },
     (table) => ({

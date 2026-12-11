@@ -32,6 +32,13 @@ import {
     uniqueLocation,
 } from "../media/media-path";
 import { findSealedMediaIdAtPath } from "@/db";
+import {
+    ReplaceRejectedError,
+    ReplaceTargetGoneError,
+    checkSignatureUse,
+    replacesValue,
+    resolveReplacement,
+} from "../media/replace";
 import { createTusUpload } from "./queries";
 import mediaService from "../media/service";
 
@@ -96,6 +103,7 @@ export const server = new Server({
             req.appId = response.appId;
             req.group = response.group;
             req.signature = response.signature;
+            req.signatureAuth = response.signatureAuth;
         } catch (err) {
             logger.error({ err }, "Error validating user creds");
             throw err;
@@ -121,8 +129,14 @@ export const server = new Server({
                 "Error finalizing tus upload",
             );
             throw {
-                // Another upload sealed at this path while this one ran.
-                status_code: err instanceof PathTakenError ? 409 : 403,
+                // Another upload sealed at this path while this one ran, or
+                // the media a replacement replaces is gone.
+                status_code:
+                    err instanceof PathTakenError
+                        ? 409
+                        : err instanceof ReplaceTargetGoneError
+                          ? 404
+                          : 403,
                 body: err.message,
             };
         }
@@ -171,8 +185,31 @@ export async function handleTusUploadCreate(req: any, upload: any) {
         }
 
         const mimeType = metadata.mimeType || "application/octet-stream";
-        const uniquePath = isUniquePathFlag(metadata.uniquePath);
         let fileName: string = metadata.fileName || "unknown";
+        // A replacement upload (issue #308): refused before any bytes
+        // arrive; finishing and sealing check again.
+        const replaces = replacesValue(metadata.replaces);
+        try {
+            checkSignatureUse(req.signatureAuth, replaces);
+            if (replaces) {
+                await resolveReplacement({
+                    userId: user.id,
+                    appId: appId!,
+                    mediaId: replaces,
+                    originalFileName: fileName,
+                    signature: req.signatureAuth,
+                });
+            }
+        } catch (err) {
+            if (
+                err instanceof ReplaceRejectedError ||
+                err instanceof ReplaceTargetGoneError
+            ) {
+                throw { status_code: err.status, body: err.message };
+            }
+            throw err;
+        }
+        const uniquePath = !replaces && isUniquePathFlag(metadata.uniquePath);
         let uploadFolder = uploadGroup(group, metadata.group);
         if (uniquePath) {
             try {
@@ -213,6 +250,7 @@ export async function handleTusUploadCreate(req: any, upload: any) {
                 caption: metadata.caption,
                 group: uploadFolder,
                 uniquePath,
+                replaces,
             },
             signature: req.signature,
         });
@@ -257,6 +295,7 @@ async function getUploadAuth(req: any): Promise<UploadAuth | TusError> {
             appId: response.appId,
             group: response.group,
             signature: signature as string,
+            signatureAuth: { replacesMediaId: response.replacesMediaId },
         };
     }
 
@@ -286,6 +325,8 @@ interface UploadAuth {
     appId: string;
     group?: string;
     signature?: string;
+    /** Set for signature uploads: the media the signature may replace. */
+    signatureAuth?: { replacesMediaId?: string };
 }
 
 interface TusError {

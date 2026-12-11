@@ -6,6 +6,7 @@ import {
     uploadMedia,
     deleteMedia,
     sealMedia,
+    updateMedia,
     getMediaCount,
     getMediaChanges,
     getTotalSpaceOccupied,
@@ -46,7 +47,8 @@ router.post(
                             caption: { type: "string" },
                             access: { type: "string", enum: ["public", "private"] },
                             group: { type: "string" },
-                            uniquePath: { type: "string", enum: ["true", "false"], description: "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case." }
+                            uniquePath: { type: "string", enum: ["true", "false"], description: "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case." },
+                            replaces: { type: "string", description: "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file." }
                         },
                         required: ["file"]
                     }
@@ -292,7 +294,7 @@ router.post(
             }
         }
         #swagger.responses[404] = { description: 'Media not found' }
-        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case). The media stays temporary.' }
+        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing. The media stays temporary.' }
         #swagger.responses[500] = { description: 'Internal Server Error' }
         #swagger.responses[503] = {
             description: 'Another request is sealing this media and did not finish in time. Retry after the number of seconds in Retry-After; the retry returns the sealed media.',
@@ -313,6 +315,47 @@ router.post(
     apikey,
     requireScope(DATA_WRITE_SCOPE),
     sealMedia,
+);
+router.patch(
+    "/:mediaId",
+    /* 
+        #swagger.tags = ['Media']
+        #swagger.summary = 'Update Media'
+        #swagger.description = 'Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.parameters['mediaId'] = {
+            in: 'path',
+            description: 'ID of the media file',
+            required: true,
+            schema: { type: 'string' }
+        }
+        #swagger.requestBody = {
+            required: true,
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/UpdateMediaPayload' },
+                    example: { group: '/photos/2027', name: 'beach.jpg' }
+                }
+            }
+        }
+        #swagger.responses[200] = {
+            description: 'The updated Media object',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/Media' }
+                }
+            }
+        }
+        #swagger.responses[400] = { description: 'Invalid fields, an invalid path, or a name with another extension' }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[404] = { description: 'Media not found' }
+        #swagger.responses[409] = { description: 'The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case)' }
+        #swagger.responses[500] = { description: 'Internal Server Error' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_WRITE_SCOPE),
+    updateMedia,
 );
 router.delete(
     "/delete/:mediaId",

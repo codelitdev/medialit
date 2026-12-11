@@ -235,6 +235,16 @@ CLOUDFRONT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nYOUR_PRIVATE_KEY_CONTENTS\n
 CLOUDFRONT_KEY_PAIR_ID=YOUR_KEY_PAIR_ID
 ```
 
+**4. Clear replaced files from CloudFront**
+
+When a file's content is [replaced](/docs/concepts#update-files-in-place), its URL stays the same. MediaLit serves files with `Cache-Control: max-age=300`, so caches pick up the new content within five minutes. Files stored by versions before 0.10 have no `Cache-Control`, so CloudFront keeps them for its default TTL. To clear a replaced file from CloudFront at once, set the distribution's ID:
+
+```sh
+CLOUDFRONT_DISTRIBUTION_ID=E1A2B3C4D5E6F7
+```
+
+MediaLit then invalidates the file's paths when it is replaced, with the storage credentials (`CLOUD_KEY` and `CLOUD_SECRET`), which need the `cloudfront:CreateInvalidation` permission on the distribution. `MEDIA_CACHE_MAX_AGE` changes the five minutes, in seconds.
+
 ### Cloudflare R2
 
 **1. Configure the private bucket**

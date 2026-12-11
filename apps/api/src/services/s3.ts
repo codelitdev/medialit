@@ -41,6 +41,7 @@ export interface UploadParams {
     ContentType: string;
     Tagging?: string;
     Bucket?: string;
+    CacheControl?: string;
 }
 
 export interface DeleteParams {
@@ -55,6 +56,9 @@ export interface CopyParams {
     Tagging?: string;
     sourceBucket?: string;
     destinationBucket?: string;
+    /** Sets the copy's Cache-Control. Its metadata is then written anew, so
+     * give `ContentType` too. */
+    CacheControl?: string;
     /** Cancels the request. */
     abortSignal?: AbortSignal;
 }
@@ -155,6 +159,7 @@ export const streamToObject = (params: {
     Body: Readable | Buffer;
     ContentType: string;
     Bucket?: string;
+    CacheControl?: string;
 }): Upload => {
     const bucket = params.Bucket || cloudBucket;
     return new Upload({
@@ -164,6 +169,7 @@ export const streamToObject = (params: {
             Key: params.Key,
             Body: params.Body,
             ContentType: params.ContentType,
+            CacheControl: params.CacheControl,
         },
         partSize: UPLOAD_PART_SIZE_BYTES,
         queueSize: UPLOAD_PART_CONCURRENCY,
@@ -390,6 +396,12 @@ export const copyObject = async (params: CopyParams) => {
         Key: params.destinationKey,
         ContentType: params.ContentType,
         Tagging: params.Tagging,
+        ...(params.CacheControl
+            ? {
+                  CacheControl: params.CacheControl,
+                  MetadataDirective: "REPLACE",
+              }
+            : {}),
     });
     // Use destination bucket's client for copy operations
     const response = await getS3Client(destinationBucket).send(command, {

@@ -18,6 +18,7 @@ import {
     cloudPublicBucket,
     imagePattern,
     DEFAULT_WEBP_QUALITY,
+    MEDIA_CACHE_CONTROL,
 } from "../config/constants";
 import { NOT_ENOUGH_STORAGE } from "../config/strings";
 import {
@@ -55,14 +56,30 @@ import { recordWebpBusy } from "../operations/checks";
 import { PathTakenError, joinPath } from "./media-path";
 import {
     claimSeal,
+    commitReplace,
     commitSeal,
+    findReplaceTarget,
     findSealedMediaIdAtPath,
+    getDb,
     getMediaSettingsRecord,
     isBackgroundDerivative,
+    isMediaBusy,
+    listDerivatives,
     releaseSealClaim,
     renewSealClaim,
+    type MediaRecord,
 } from "@/db";
-import { afterSealCommit } from "./derivatives";
+import {
+    afterSealCommit,
+    deleteMediaFolders,
+    deleteOldDerivativeFiles,
+    queueReplacementJobs,
+    recordPlannedDerivatives,
+} from "./derivatives";
+import { queueMediaHash } from "./content-hash";
+import { invalidateMediaFiles } from "../services/cdn";
+import { queueMediaUpdatedWebhooks } from "../webhooks/delivery";
+import { MediaBusyError, ReplaceTargetGoneError } from "./replace";
 import { sha256OfFile } from "./content-hash";
 import { getMedia, getTotalSpace } from "./queries";
 import generateKey from "./utils/generate-key";
@@ -136,6 +153,8 @@ type SealResult = {
     webp: WebpOutcome["kind"];
     /** Why WebP was skipped or failed. */
     reason?: string;
+    /** For a replacement upload: the media it replaced. */
+    replaced?: string;
 };
 
 /** A seal failure as a fixed class, for the `seal failed` log line. */
@@ -161,6 +180,8 @@ function sealFailureReason(err: unknown): string {
     if (message === NOT_ENOUGH_STORAGE) return "not_enough_storage";
     if (err instanceof PathTakenError) return "path_taken";
     if (err instanceof ClaimLost) return "claim_lost";
+    if (err instanceof MediaBusyError) return "busy";
+    if (err instanceof ReplaceTargetGoneError) return "replace_target_gone";
     return "storage";
 }
 
@@ -168,14 +189,16 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * Seals temp media. Returns once the media is sealed, by this call or by a
- * concurrent one. Throws "Media not found", `NOT_ENOUGH_STORAGE`, or
- * `SEAL_IN_PROGRESS` when another seal held it for longer than
- * `SEAL_WAIT_MS`.
+ * concurrent one, with the sealed media's ID: its own, or for a replacement
+ * upload (issue #308) the ID of the media it replaced. Throws "Media not
+ * found", `NOT_ENOUGH_STORAGE`, or `SEAL_IN_PROGRESS` when another seal
+ * held it for longer than `SEAL_WAIT_MS`; for a replacement also
+ * `ReplaceTargetGoneError` and `MediaBusyError`.
  */
-export async function sealStoredMedia(input: SealInput): Promise<void> {
+export async function sealStoredMedia(input: SealInput): Promise<string> {
     const startedAt = Date.now();
     try {
-        await sealOrWait(input, startedAt);
+        return await sealOrWait(input, startedAt);
     } catch (err) {
         logger.warn(
             {
@@ -190,12 +213,29 @@ export async function sealStoredMedia(input: SealInput): Promise<void> {
     }
 }
 
-async function sealOrWait(input: SealInput, startedAt: number): Promise<void> {
+async function sealOrWait(
+    input: SealInput,
+    startedAt: number,
+): Promise<string> {
     const userId = String(input.userId);
     const { appId, mediaId } = input;
     const media = await getMedia({ userId, appId, mediaId });
     if (!media) throw new Error("Media not found");
-    if (!media.temp) return;
+    if (!media.temp) return mediaId;
+    const replacing = media.replacesMediaId;
+    if (replacing && media.replacedAt) return replacing;
+    // The media a replacement upload replaces. Checked before any copy to
+    // its keys; the commit checks again.
+    let target: MediaRecord | undefined;
+    if (replacing) {
+        target =
+            (await findReplaceTarget({ userId, appId, mediaId: replacing })) ??
+            undefined;
+        if (!target) throw new ReplaceTargetGoneError(replacing);
+        if (await isMediaBusy(getDb(), target.id)) {
+            throw new MediaBusyError(replacing);
+        }
+    }
     // Checked before any copy; the commit checks again for a race.
     const unique = uniquePathOf(media);
     if (
@@ -210,10 +250,11 @@ async function sealOrWait(input: SealInput, startedAt: number): Promise<void> {
     }
 
     // The total already includes this unsealed upload. Over the limit means
-    // uploads raced past the check at upload time.
+    // uploads raced past the check at upload time. A replacement frees what
+    // it replaces.
     const plan = await resolveAccountPlan({ id: userId });
     const limit = storageLimitFor(plan);
-    if ((await getTotalSpace({ userId })) > limit) {
+    if ((await getTotalSpace({ userId })) - (target?.size ?? 0) > limit) {
         throw new Error(NOT_ENOUGH_STORAGE);
     }
 
@@ -239,6 +280,7 @@ async function sealOrWait(input: SealInput, startedAt: number): Promise<void> {
                 limit,
                 plan,
                 input.processing,
+                target,
             );
             if (result) {
                 reportSealed(media, appId, result, {
@@ -246,9 +288,10 @@ async function sealOrWait(input: SealInput, startedAt: number): Promise<void> {
                     wait_ms: claimedAt - startedAt,
                 });
             }
-            return;
+            return target?.mediaId ?? mediaId;
         }
-        if (claim.status === "sealed") return;
+        if (claim.status === "sealed") return mediaId;
+        if (claim.status === "replaced") return claim.mediaId;
         if (claim.status === "missing") throw new Error("Media not found");
         // Another seal holds an unexpired claim. Wait for it to commit, or
         // for its claim to expire (it died), then take over.
@@ -266,15 +309,30 @@ async function runSeal(
     storageLimit: number,
     plan: AccountPlan,
     processing: ProcessingOverride | undefined,
+    /** For a replacement upload: the media whose content it replaces. Its
+     * keys are the final keys, and it is the media committed. */
+    target?: MediaRecord,
 ): Promise<SealResult | null> {
     const { mediaId } = media;
     const userId = String(media.userId);
-    const isPublic = media.accessControl === Constants.AccessControl.PUBLIC;
+    const isPublic =
+        (target ?? media).accessControl === Constants.AccessControl.PUBLIC;
     const ext = path.extname(media.fileName).replace(".", "");
     const privateKey = (filename: string) =>
         generateKey({ mediaId, path: Constants.PathKey.PRIVATE, filename });
+    const finalId = target?.mediaId ?? mediaId;
+    const finalPrivateKey = (filename: string) =>
+        generateKey({
+            mediaId: finalId,
+            path: Constants.PathKey.PRIVATE,
+            filename,
+        });
     const publicKey = (filename: string) =>
-        generateKey({ mediaId, path: Constants.PathKey.PUBLIC, filename });
+        generateKey({
+            mediaId: finalId,
+            path: Constants.PathKey.PUBLIC,
+            filename,
+        });
     const privateMain = privateKey(`main.${ext}`);
 
     const controller = new AbortController();
@@ -321,7 +379,11 @@ async function runSeal(
             Key: copy.destinationKey,
             Bucket: copy.destinationBucket || cloudBucket,
         });
-        await copyObject({ ...copy, abortSignal: signal });
+        await copyObject({
+            ...copy,
+            CacheControl: MEDIA_CACHE_CONTROL,
+            abortSignal: signal,
+        });
     };
 
     try {
@@ -348,7 +410,8 @@ async function runSeal(
         // (checked before the claim), so a WebP that doesn't is dropped.
         if (webp.kind === "converted") {
             const total = await getTotalSpace({ userId });
-            if (total - media.size + webp.size > storageLimit) {
+            const freed = target?.size ?? 0;
+            if (total - freed - media.size + webp.size > storageLimit) {
                 webp = {
                     kind: "skipped",
                     reason: "not_enough_storage",
@@ -370,7 +433,7 @@ async function runSeal(
             await fencedCopy({
                 sourceKey: converted.key,
                 sourceBucket: cloudBucket,
-                destinationKey: privateKey("main.webp"),
+                destinationKey: finalPrivateKey("main.webp"),
                 destinationBucket: cloudBucket,
                 ContentType: "image/webp",
                 Tagging: tags,
@@ -385,6 +448,18 @@ async function runSeal(
                 ),
                 destinationBucket: cloudPublicBucket,
                 ContentType: converted ? "image/webp" : media.mimeType,
+                Tagging: tags,
+            });
+        }
+        // A replacement's original moves to the replaced media's key; a new
+        // upload's is already where it stays.
+        if (target && !converted && !isPublic) {
+            await fencedCopy({
+                sourceKey: privateMain,
+                sourceBucket: cloudBucket,
+                destinationKey: finalPrivateKey(`main.${ext}`),
+                destinationBucket: cloudBucket,
+                ContentType: media.mimeType,
                 Tagging: tags,
             });
         }
@@ -429,22 +504,155 @@ async function runSeal(
 
         // Step 5: commit.
         await sealHooks.beforeCommit?.(token);
+        const processingStatus = planned.some(
+            (job) => !isBackgroundDerivative(job.derivative),
+        )
+            ? "processing"
+            : webp.kind === "failed"
+              ? "failed"
+              : "ready";
+        const processingError =
+            webp.kind === "skipped" || webp.kind === "failed"
+                ? webp.message
+                : undefined;
+        if (target) {
+            const finalFileName = converted ? "main.webp" : media.fileName;
+            const thumbnailSize = media.thumbnailGenerated
+                ? ((await listDerivatives(getDb(), mediaRowId)).find(
+                      (d) => d.name === "thumbnail",
+                  )?.size ?? 0)
+                : 0;
+            const replaced = await commitReplace({
+                uploadRowId: mediaRowId,
+                token,
+                content: {
+                    fileName: finalFileName,
+                    mimeType: converted ? "image/webp" : media.mimeType,
+                    size: converted ? converted.size : media.size,
+                    sha256: converted
+                        ? converted.sha256
+                        : (media.sha256 ?? null),
+                    thumbnailGenerated: media.thumbnailGenerated,
+                    thumbnailSize,
+                    metadata,
+                    processingStatus,
+                    processingError,
+                },
+                inTransaction: async (tx, targetRowId) => {
+                    await recordPlannedDerivatives(tx, targetRowId, planned);
+                    const sha256 = converted
+                        ? converted.sha256
+                        : (media.sha256 ?? null);
+                    if (!sha256) {
+                        await queueMediaHash(tx, {
+                            mediaRowId: targetRowId,
+                            appId,
+                        });
+                    }
+                    await queueMediaUpdatedWebhooks(tx, {
+                        media: {
+                            mediaId: target.mediaId,
+                            appId,
+                            originalFileName: target.originalFileName,
+                            group: target.group ?? null,
+                            caption: target.caption ?? null,
+                            mimeType: converted ? "image/webp" : media.mimeType,
+                            size: converted ? converted.size : media.size,
+                            sha256,
+                        },
+                        changed: ["content"],
+                    });
+                },
+            });
+            if (replaced.status === "missing") {
+                // The upload expired meanwhile; the replaced media keeps
+                // whatever reached its keys.
+                lost = true;
+                throw new MediaGone();
+            }
+            if (replaced.status === "target_gone") {
+                await deleteQuietly(finalKeys, mediaId);
+                finalKeys.length = 0;
+                throw new ReplaceTargetGoneError(target.mediaId);
+            }
+            if (replaced.status === "busy") {
+                logger.error(
+                    { media_id: target.mediaId, upload_id: mediaId },
+                    "Replaced media became busy after its files were written",
+                );
+                throw new MediaBusyError(target.mediaId);
+            }
+            if (replaced.status !== "committed") {
+                lost = true;
+                throw new ClaimLost();
+            }
+            committedOk = true;
+            await sealHooks.afterCommit?.(token);
+
+            // Step 6: delete what the replaced media no longer has, then
+            // start the new content's processing.
+            await deleteMediaFolders(mediaId).catch((err) =>
+                logger.warn(
+                    { err, media_id: mediaId },
+                    "Failed to delete a replacement upload's files",
+                ),
+            );
+            const before = replaced.before;
+            const stale: string[] = [];
+            const beforePublic =
+                before.accessControl === Constants.AccessControl.PUBLIC;
+            if (before.fileName !== finalFileName) {
+                stale.push(
+                    beforePublic
+                        ? publicKey(before.fileName)
+                        : finalPrivateKey(before.fileName),
+                );
+            }
+            if (before.thumbnailGenerated && !media.thumbnailGenerated) {
+                stale.push(publicKey("thumb.webp"));
+            }
+            if (stale.length > 0) {
+                await deleteQuietly(
+                    stale.map((Key) => ({
+                        Key,
+                        Bucket:
+                            beforePublic || Key.endsWith("thumb.webp")
+                                ? cloudPublicBucket
+                                : cloudBucket,
+                    })),
+                    finalId,
+                );
+            }
+            const keep = new Set<string>();
+            if (media.thumbnailGenerated) keep.add("public:thumb.webp");
+            keep.add(`${isPublic ? "public" : "private"}:${finalFileName}`);
+            await deleteOldDerivativeFiles(
+                finalId,
+                replaced.oldDerivatives.filter((d) => d.name !== "thumbnail"),
+                keep,
+            );
+            await queueReplacementJobs(replaced.targetRowId, planned);
+            await invalidateMediaFiles(finalId);
+            return {
+                jobsQueued: planned.length,
+                videoStreaming: video.videoStreaming,
+                generateCaptions,
+                processingOverridden: isOverride(processing),
+                webp: webp.kind,
+                replaced: finalId,
+                reason:
+                    webp.kind === "skipped" || webp.kind === "failed"
+                        ? webp.reason
+                        : undefined,
+            };
+        }
         const committed = await commitSeal({
             metadata,
             mediaRowId,
             token,
             // Captions don't hold the media in processing (phase 2, D8).
-            processingStatus: planned.some(
-                (job) => !isBackgroundDerivative(job.derivative),
-            )
-                ? "processing"
-                : webp.kind === "failed"
-                  ? "failed"
-                  : "ready",
-            processingError:
-                webp.kind === "skipped" || webp.kind === "failed"
-                    ? webp.message
-                    : undefined,
+            processingStatus,
+            processingError,
             webp: converted
                 ? {
                       fileName: "main.webp",
@@ -498,8 +706,9 @@ async function runSeal(
         );
         if (current === null || err instanceof MediaGone) {
             // Deleted meanwhile: no seal can commit it, so nothing this
-            // attempt wrote is anyone's.
-            await deleteQuietly(finalKeys, mediaId);
+            // attempt wrote is anyone's. A replacement's final keys are the
+            // replaced media's own files, so they stay.
+            if (!target) await deleteQuietly(finalKeys, mediaId);
             throw new Error("Media not found");
         }
         if (lost || err instanceof ClaimLost) {
@@ -531,6 +740,7 @@ function reportSealed(
         generate_captions: result.generateCaptions,
         processing_overridden: result.processingOverridden,
         ...(result.reason ? { reason: result.reason } : {}),
+        ...(result.replaced ? { replaced_media_id: result.replaced } : {}),
         ...timing,
     };
     logger.info(fields, "seal committed");

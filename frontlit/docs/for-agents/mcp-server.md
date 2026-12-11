@@ -158,6 +158,17 @@ Finalizes a temporary media upload, allowing it to persist and show up in lists/
     - `processing` _(object, optional)_: processing settings for this upload, instead of the app's. `videoStreaming` _(`off` | `hls` | `mp4`)_ decides what is made from a video. Fields left out use the app's settings; ignored when the media is already sealed.
 - **Output:** The updated media document.
 
+#### `update_media`
+
+Moves, renames or re-captions a sealed file. Its `mediaId`, URLs, content and access stay. See [Update files in place](/docs/concepts#update-files-in-place).
+
+- **Inputs:**
+    - `mediaId` _(string, required)_: The unique ID of the media item.
+    - `group` _(string or null, optional)_: The new group. For a file with a unique path, its folder; empty or `null` moves it to `/`.
+    - `name` _(string, optional)_: The new file name, with the same extension.
+    - `caption` _(string or null, optional)_: The new caption; empty or `null` clears it.
+- **Output:** The updated media document. A taken path returns a `conflict` error with reason `path_taken`; an invalid path or another extension `validation_failed` with reason `invalid_path`.
+
 #### `delete_media`
 
 Permanently deletes a media file and all generated derivatives (thumbnails, WebP conversions) from storage.
@@ -183,6 +194,7 @@ Uploads a new file directly using base64-encoded payload parameters.
     - `access` _("public" | "private", optional)_: Access controls (default: `private`).
     - `group` _(string, optional)_: Custom folder/group tag.
     - `uniquePath` _(boolean, optional)_: Keep the file at a unique path: `group` is its folder, such as `/photos`, and `fileName` its name. A taken path returns a `conflict` error with reason `path_taken`, and an invalid folder or name `validation_failed` with reason `invalid_path`. See [Unique paths](/docs/concepts#unique-paths).
+    - `replaces` _(string, optional)_: The `mediaId` of a sealed file whose content this upload replaces. Sealing the upload with `seal_media` gives that file the new content and returns it, with the same `mediaId` and URLs. `fileName` must have the same extension. A missing file returns `not_found` with reason `replace_target_gone`, and another extension `validation_failed` with reason `replace_rejected`. See [Update files in place](/docs/concepts#update-files-in-place).
 - **Output:** `{ mediaId: string }`
 - **Limits:** Requests to the MCP server are limited to 2 MB, and base64 makes a file about a third larger, so this tool works for files up to about 1.5 MB. For larger files, an agent that can run commands can use the [CLI](/docs/cli), which uploads in resumable chunks. Otherwise, use `create_upload_signature` and upload the file with [`@medialit/uploader`](/docs/other-frameworks) or the REST API.
 
@@ -192,6 +204,7 @@ Creates a short-lived [upload signature](/docs/concepts#upload-signatures) that 
 
 - **Inputs:**
     - `group` _(string, optional)_: Optional group to associate with the uploaded file.
+    - `replaces` _(string, optional)_: The `mediaId` of a file the signature may replace. The upload must then send `replaces` with this ID. A signature without it can't replace files.
 - **Output:** `{ signature: string }`
 
 ---

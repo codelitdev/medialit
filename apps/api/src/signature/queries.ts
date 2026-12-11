@@ -26,6 +26,7 @@ export async function createPresignedUrl(input: {
     appId: string;
     apiKeyId?: string;
     group?: string;
+    replacesMediaId?: string;
 }): Promise<PreSignedUrl> {
     return createSignature(input);
 }

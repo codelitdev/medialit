@@ -254,6 +254,30 @@ describe("uploadFile", () => {
         );
     });
 
+    test("sends replaces, and fails at once when the file isn't there", async () => {
+        const gone = "The media to replace was not found: m1";
+        server.rejectCreate = { status: 404, body: gone };
+        await assert.rejects(
+            uploadFile(fileOf("hello"), {
+                ...signature(),
+                fileName: "hello.txt",
+                replaces: "m1",
+                retryDelays: [0, 0, 0],
+                resume: false,
+            }),
+            (err: unknown) =>
+                err instanceof MediaLitUploadError &&
+                err.status === 404 &&
+                err.message === gone,
+        );
+        const creates = server.requests.filter((r) => r.method === "POST");
+        assert.strictEqual(creates.length, 1);
+        assert.strictEqual(
+            decodeMetadata(creates[0].headers["upload-metadata"]).replaces,
+            "m1",
+        );
+    });
+
     test("rejects with MediaLit's message when it refuses the upload", async () => {
         server.rejectCreate = { status: 403, body: "File size exceeds limit" };
         await assert.rejects(

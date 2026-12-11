@@ -70,6 +70,12 @@ Unlike the API and the MCP server, the CLI [seals](/docs/concepts#temporary-uplo
 
 Large files are sent in chunks and retried if the connection drops.
 
+`--replace <id>` replaces that file's content with the one file you upload, which must have the same extension. The file keeps its ID, URL, path, caption and access, so `--path`, `--dir`, `--group`, `--caption` and `--public` don't apply. See [Update files in place](/docs/concepts#update-files-in-place).
+
+```bash
+medialit upload photo-v2.jpg --replace <id>
+```
+
 `--path` and `--dir` give files a [unique path](/docs/concepts#unique-paths). `--path /photos/beach.jpg` uploads one file as `beach.jpg` in the group `/photos`; to upload several into a folder, use `--dir /photos`. Uploading to a path where a file already is fails until you delete that file. Neither can be combined with `--group`.
 
 <TypeTable
@@ -80,6 +86,7 @@ type={{
     "--path <path>": { type: "string", description: "Stores one file at this unique path, such as /photos/beach.jpg." },
     "--dir <folder>": { type: "string", description: "Stores each file at <folder>/<file name>, as unique paths." },
     "--temp": { type: "flag", description: "Don't seal the files." },
+    "--replace <id>": { type: "string", description: "Replaces that file's content with the one file given." },
   }}
 />
 
@@ -92,10 +99,14 @@ medialit ls --group invoices
 medialit ls --dir /photos       # a folder and the folders below it
 medialit get <id>              # prints the URL, a fresh one for private files
 medialit seal <id>
+medialit update <id> --path /photos/2027/beach.jpg   # move and rename
+medialit update <id> --caption "At the beach"
 medialit rm <id>
 medialit whoami                # server, account, app and storage used
 medialit logout
 ```
+
+`medialit update` moves, renames or re-captions a file without changing its ID or URL: `--path` sets its folder and name, `--dir` or `--group` its folder or group, `--name` its name (same extension), and `--caption` its caption (`--caption ""` clears it).
 
 When a file has [captions](/docs/concepts#captions), `medialit get` also prints their language and URL, or their status, to stderr, so stdout is still just the file's URL. `--json` returns everything, including `derivatives.captions`.
 

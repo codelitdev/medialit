@@ -10,6 +10,8 @@ export type SignatureAuth =
           /** Internal ID of the signature's app. */
           appId: string;
           group?: string;
+          /** Set when the signature may only replace this media. */
+          replacesMediaId?: string;
       }
     /** Unknown, expired, its app deleted, or its key revoked. */
     | { status: "invalid" }
@@ -43,6 +45,7 @@ export async function getUserAndGroupFromPresignedUrl(
         user,
         appId: signedUrl.appId,
         group: signedUrl.group,
+        replacesMediaId: signedUrl.replacesMediaId,
     };
 }
 
@@ -54,6 +57,9 @@ interface GenerateSignedUrlProps {
      * the signature. Omitted for OAuth and dashboard callers. */
     apiKeyId?: string;
     group?: string;
+    /** Lets the signature replace this media's content (issue #308), and
+     * nothing else. */
+    replacesMediaId?: string;
 }
 
 export async function generateSignature({
@@ -61,12 +67,14 @@ export async function generateSignature({
     appId,
     apiKeyId,
     group,
+    replacesMediaId,
 }: GenerateSignedUrlProps): Promise<string> {
     const presignedUrl = await queries.createPresignedUrl({
         userId,
         appId,
         apiKeyId,
         group,
+        replacesMediaId,
     });
 
     queries.cleanupExpiredLinks(userId).catch((err: any) => {

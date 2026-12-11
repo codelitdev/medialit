@@ -21,7 +21,34 @@ export const uploadMediaSchema = Joi.object({
         .description(
             "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case.",
         ),
+    replaces: Joi.string()
+        .max(64)
+        .optional()
+        .description(
+            "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access; the new file must have the same extension.",
+        ),
 });
+
+/** `PATCH /media/:mediaId` (issue #308): the fields to change. */
+export const updateMediaSchema = Joi.object({
+    group: Joi.string()
+        .max(1024)
+        .allow("", null)
+        .description(
+            "The new group. For a file with a unique path, its folder, such as `/photos/2026`; empty or null moves it to `/`.",
+        ),
+    name: Joi.string()
+        .min(1)
+        .max(255)
+        .description(
+            "The new file name (`originalFileName`). It must keep the file's extension.",
+        ),
+    caption: Joi.string()
+        .allow("", null)
+        .description("The new caption; empty or null clears it."),
+})
+    .min(1)
+    .unknown(false);
 
 /** The seal request's optional `processing` override (pipelines-phase-2.md,
  * D9). Other top-level fields are ignored, as before phase 2, so a client

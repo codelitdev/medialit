@@ -1,8 +1,13 @@
 import logger from "../services/log";
 import { cloudBucket } from "../config/constants";
 import { deleteObject } from "../services/s3";
-import { finalizeStoredUpload, parseUploadKey } from "../media/ingest";
+import {
+    abandonUpload,
+    finalizeStoredUpload,
+    parseUploadKey,
+} from "../media/ingest";
 import { takeTusHash } from "../media/content-hash";
+import { resolveReplacement } from "../media/replace";
 import { getTusUpload, markTusUploadComplete } from "./queries";
 
 /**
@@ -30,6 +35,18 @@ export default async function finalizeUpload(
 
     const { userId, appId, metadata, signature } = tusUpload;
     try {
+        // Checked when the upload began; the media may be gone since.
+        const replaces = metadata.replaces
+            ? await resolveReplacement({
+                  userId,
+                  appId,
+                  mediaId: metadata.replaces,
+                  originalFileName: metadata.fileName,
+              }).catch(async (err) => {
+                  await abandonUpload(target);
+                  throw err;
+              })
+            : undefined;
         await finalizeStoredUpload({
             ...target,
             transport: "tus",
@@ -43,6 +60,12 @@ export default async function finalizeUpload(
             signature,
             hash: takeTusHash(uploadId),
             uniquePath: metadata.uniquePath,
+            replaces: replaces
+                ? {
+                      mediaId: replaces.mediaId,
+                      accessControl: replaces.accessControl,
+                  }
+                : undefined,
         });
         await markTusUploadComplete(uploadId);
     } finally {

@@ -23,7 +23,7 @@ export interface TusUpload {
     metadata: Pick<
         Media,
         "fileName" | "mimeType" | "accessControl" | "caption" | "group"
-    > & { uniquePath?: boolean };
+    > & { uniquePath?: boolean; replaces?: string };
     isComplete: boolean;
     expiresAt?: Date;
     signature?: string;
@@ -36,6 +36,7 @@ function toTusMetadata(metadata: {
     caption?: string;
     group?: string;
     uniquePath?: boolean;
+    replaces?: string;
 }): TusUpload["metadata"] {
     return {
         fileName: metadata.fileName,
@@ -45,6 +46,7 @@ function toTusMetadata(metadata: {
         caption: metadata.caption,
         group: metadata.group,
         ...(metadata.uniquePath ? { uniquePath: true } : {}),
+        ...(metadata.replaces ? { replaces: metadata.replaces } : {}),
     };
 }
 
@@ -81,6 +83,9 @@ export async function createTusUpload(
             caption: data.metadata.caption,
             group: data.metadata.group,
             ...(data.metadata.uniquePath ? { uniquePath: true } : {}),
+            ...(data.metadata.replaces
+                ? { replaces: data.metadata.replaces }
+                : {}),
         },
         signature: data.signature,
         expiresAt,

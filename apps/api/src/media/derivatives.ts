@@ -364,8 +364,17 @@ export async function afterSealCommit(
     if (!media) return;
     await markThumbnailPublic(db, mediaRowId);
     await queuePublish(db, media);
-    // The jobs seal planned (phase 1, D11): a queued derivative row each,
-    // with the settings copied into its params, and its job.
+    await recordPlannedDerivatives(db, mediaRowId, planned);
+    await enqueuePlannedJobs(db, media, planned);
+}
+
+/** The jobs seal planned (phase 1, D11): a queued derivative row each, with
+ * the settings copied into its params. */
+export async function recordPlannedDerivatives(
+    db: Executor,
+    mediaRowId: string,
+    planned: PlannedJob[],
+): Promise<void> {
     for (const job of planned) {
         await upsertDerivative(db, {
             mediaRowId,
@@ -373,14 +382,64 @@ export async function afterSealCommit(
             status: "queued",
             params: job.params,
         });
+    }
+}
+
+async function enqueuePlannedJobs(
+    db: Executor,
+    media: Pick<LockedMedia, "id" | "appId">,
+    planned: PlannedJob[],
+): Promise<void> {
+    for (const job of planned) {
         await enqueue(db, {
             type: job.type,
             payload: { derivative: job.derivative, params: job.params },
-            mediaId: mediaRowId,
+            mediaId: media.id,
             appId: media.appId,
             priority: job.priority,
             maxAttempts: job.maxAttempts,
         });
+    }
+}
+
+/**
+ * Queues the jobs planned for a replaced media (issue #308), after its old
+ * derivatives' files are gone, so no new output is deleted with them. Its
+ * derivative rows were recorded in the replace's commit; if this never
+ * runs, the reconciler fails them.
+ */
+export async function queueReplacementJobs(
+    mediaRowId: string,
+    planned: PlannedJob[],
+): Promise<void> {
+    if (planned.length === 0) return;
+    await getDb().transaction(async (tx) => {
+        const media = await lockMedia(tx, mediaRowId);
+        if (!media) return;
+        await enqueuePlannedJobs(tx, media, planned);
+    });
+}
+
+/**
+ * Deletes the files of a replaced media's old derivatives (issue #308).
+ * `keep` lists keys the new content already wrote, as `bucket:key`, which
+ * an old derivative may share (the poster, published as `thumb.webp`).
+ */
+export async function deleteOldDerivativeFiles(
+    mediaId: string,
+    rows: DerivativeRecord[],
+    keep: Set<string>,
+): Promise<void> {
+    for (const row of rows) {
+        if (!row.key || keep.has(`${row.bucket}:${row.key}`)) continue;
+        try {
+            await deleteDerivativeObjects(mediaId, row.bucket, row.key);
+        } catch (err) {
+            logger.warn(
+                { err, media_id: mediaId, derivative: row.name },
+                "Failed to delete an old derivative's files",
+            );
+        }
     }
 }
 

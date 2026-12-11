@@ -840,6 +840,26 @@
                         "apiKeyAuth": []
                     }
                 ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "group": {
+                                        "type": "string",
+                                        "description": "The group of files uploaded with the signature. It wins over the group the upload sends."
+                                    },
+                                    "replaces": {
+                                        "type": "string",
+                                        "description": "The mediaId of a file the signature may replace. The upload must send replaces with this ID. A signature without it cannot replace files."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 "operationId": "createUploadSignature"
             }
         },
@@ -1070,6 +1090,10 @@
                                         "type": "string",
                                         "enum": ["true", "false"],
                                         "description": "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case."
+                                    },
+                                    "replaces": {
+                                        "type": "string",
+                                        "description": "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file."
                                     }
                                 },
                                 "required": ["file"]
@@ -1581,7 +1605,7 @@
                         }
                     },
                     "409": {
-                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case). The media stays temporary.",
+                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing. The media stays temporary.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1669,6 +1693,127 @@
                     }
                 },
                 "operationId": "sealMedia"
+            }
+        },
+        "/media/{mediaId}": {
+            "patch": {
+                "tags": ["Media"],
+                "summary": "Update Media",
+                "description": "Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The updated Media object",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid fields, an invalid path, or a name with another extension",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Media not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case)",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateMediaPayload"
+                            },
+                            "example": {
+                                "group": "/photos/2027",
+                                "name": "beach.jpg"
+                            }
+                        }
+                    }
+                },
+                "operationId": "updateMedia"
             }
         },
         "/media/delete/{mediaId}": {
@@ -2097,6 +2242,11 @@
                         "type": "string",
                         "enum": ["true", "false", "1", "0"],
                         "description": "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case."
+                    },
+                    "replaces": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access; the new file must have the same extension."
                     }
                 },
                 "additionalProperties": false
@@ -2131,6 +2281,29 @@
                         "type": "string",
                         "maxLength": 1024,
                         "description": "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "UpdateMediaPayload": {
+                "type": "object",
+                "properties": {
+                    "group": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "description": "The new group. For a file with a unique path, its folder, such as `/photos/2026`; empty or null moves it to `/`."
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255,
+                        "description": "The new file name (`originalFileName`). It must keep the file's extension."
+                    },
+                    "caption": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The new caption; empty or null clears it."
                     }
                 },
                 "additionalProperties": false
@@ -2338,11 +2511,12 @@
                             "enum": [
                                 "media.processing.ready",
                                 "media.processing.failed",
-                                "media.captions.ready"
+                                "media.captions.ready",
+                                "media.updated"
                             ]
                         },
                         "minItems": 1,
-                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready is sent only to endpoints that list it."
+                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
                     },
                     "enabled": {
                         "type": "boolean"
@@ -2400,11 +2574,12 @@
                                         "enum": [
                                             "media.processing.ready",
                                             "media.processing.failed",
-                                            "media.captions.ready"
+                                            "media.captions.ready",
+                                            "media.updated"
                                         ]
                                     },
                                     "minItems": 1,
-                                    "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready is sent only to endpoints that list it."
+                                    "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
                                 },
                                 "enabled": {
                                     "type": "boolean"
@@ -2459,11 +2634,12 @@
                             "enum": [
                                 "media.processing.ready",
                                 "media.processing.failed",
-                                "media.captions.ready"
+                                "media.captions.ready",
+                                "media.updated"
                             ]
                         },
                         "minItems": 1,
-                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready is sent only to endpoints that list it."
+                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
                     },
                     "enabled": {
                         "type": "boolean",
@@ -2490,11 +2666,12 @@
                             "enum": [
                                 "media.processing.ready",
                                 "media.processing.failed",
-                                "media.captions.ready"
+                                "media.captions.ready",
+                                "media.updated"
                             ]
                         },
                         "minItems": 1,
-                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready is sent only to endpoints that list it."
+                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
                     },
                     "enabled": {
                         "type": "boolean"

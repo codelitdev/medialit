@@ -69,6 +69,7 @@ type={{
     uniquePath: { type: "boolean", description: "Keeps the file at a unique path: group is its folder and fileName its name. See [Unique paths](/docs/concepts#unique-paths)." },
     fileName: { type: "string", description: 'Name to store. Defaults to the file name for a path, otherwise "file". Its extension sets the type.' },
     mimeType: { type: "string", description: "Overrides the type found from the file name." },
+    replaces: { type: "string", description: "The mediaId of a sealed file whose content this upload replaces when it is sealed. Prefer replace, which also seals." },
   }}
 />
 
@@ -85,6 +86,26 @@ const trial = await medialit.seal(mediaId, {
 Keeps a temporary upload. Returns the media with its final `file` URL, which changes for public files. Sealing a file that is already sealed returns it unchanged and ignores `processing`.
 
 `processing.videoStreaming` (`"off"`, `"hls"` or `"mp4"`) replaces the app's [video streaming](/docs/concepts#video-streaming) setting for this file. Fields you leave out use the app's settings.
+
+## replace
+
+```ts
+const media = await medialit.replace(mediaId, "./photo-v2.jpg");
+```
+
+Replaces a sealed file's content: it uploads the new file and seals it. The file keeps its `mediaId`, URLs, path, caption and access, and gets a new thumbnail, `size` and `sha256`. The new file must have the same extension. It fails with `409` while the file is still processing. The options are `fileName`, `mimeType` and `processing`. See [Update files in place](/docs/concepts#update-files-in-place).
+
+## update
+
+```ts
+const media = await medialit.update(mediaId, {
+    group: "/photos/2027",
+    name: "beach.jpg",
+    caption: "At the beach",
+});
+```
+
+Moves, renames or re-captions a sealed file. Its `mediaId`, URLs and content stay. Fields you leave out stay as they are; an empty or `null` `caption` clears it. A file with a [unique path](/docs/concepts#unique-paths) keeps it unique, so moving it where another file is fails with `409`. A new name must keep the extension.
 
 ## get
 
@@ -176,6 +197,12 @@ const signature = await medialit.getSignature({ group: "avatars" });
 ```
 
 Creates an [upload signature](/docs/concepts#upload-signatures) for a browser. Pass it to the browser together with `medialit.endpoint`. Files uploaded with it go into `group` when you pass one.
+
+To let a browser replace a file's content, pass `replaces` with that file's `mediaId`. The signature can then replace only that file. A signature without `replaces` can't replace files.
+
+```ts
+const signature = await medialit.getSignature({ replaces: mediaId });
+```
 
 ## createSignatureHandler
 

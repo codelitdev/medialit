@@ -1,7 +1,8 @@
 export type WebhookEvent =
     | "media.processing.ready"
     | "media.processing.failed"
-    | "media.captions.ready";
+    | "media.captions.ready"
+    | "media.updated";
 
 /** A webhook endpoint as the dashboard sees it. `id` is the public ID. The
  * signing secret is returned only on create and rotate; it can be read

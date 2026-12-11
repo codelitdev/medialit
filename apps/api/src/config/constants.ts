@@ -51,6 +51,17 @@ export const CDN_MAX_AGE = process.env.CDN_MAX_AGE
 
 // CDN config
 export const CDN_ENDPOINT = process.env.CDN_ENDPOINT || "";
+/** The CloudFront distribution in front of the buckets. When set, a
+ * replaced media's files are invalidated there (issue #308). */
+export const CLOUDFRONT_DISTRIBUTION_ID =
+    process.env.CLOUDFRONT_DISTRIBUTION_ID || "";
+/** How long browsers and the CDN may cache a media file, in seconds. Short,
+ * so a replaced file shows its new content soon, even without a CDN
+ * invalidation (issue #308). */
+export const MEDIA_CACHE_MAX_AGE_SECONDS = process.env.MEDIA_CACHE_MAX_AGE
+    ? +process.env.MEDIA_CACHE_MAX_AGE
+    : 300;
+export const MEDIA_CACHE_CONTROL = `max-age=${MEDIA_CACHE_MAX_AGE_SECONDS}`;
 
 export const TEMP_MEDIA_EXPIRATION_HOURS = process.env
     .TEMP_MEDIA_EXPIRATION_HOURS

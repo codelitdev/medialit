@@ -1,0 +1,513 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { before, describe, test } from "node:test";
+import { PGlite } from "@electric-sql/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { getDb, setDb, type AppDb } from "./client.js";
+import * as schema from "./schema/index.js";
+import {
+    claimSeal,
+    completeUploadingMediaRecord,
+    createMediaRecord,
+    createUploadingMediaRecord,
+    deleteMediaRecord,
+    getMediaRecord,
+    totalMediaSize,
+} from "./repository.js";
+import { listDerivatives, upsertDerivative } from "./derivatives.js";
+import {
+    commitReplace,
+    isMediaBusy,
+    updateMediaDetails,
+    type ReplaceContent,
+} from "./media-replace.js";
+import { listMediaChanges } from "./media-changes.js";
+import { createOwner, sealForTests } from "./test-records.js";
+import { enqueue } from "../jobs/queue.js";
+import { InvalidPathError } from "../media/media-path.js";
+import { planUpdate, changedFields } from "../media/update.js";
+import {
+    ReplaceRejectedError,
+    ReplaceTargetGoneError,
+    checkSignatureUse,
+    extensionOf,
+    resolveReplacement,
+} from "../media/replace.js";
+import { mediaInvalidationPaths } from "../services/cdn.js";
+
+before(async () => {
+    const client = new PGlite();
+    const db = drizzle(client, { schema });
+    await migrate(db, {
+        migrationsFolder: path.resolve(
+            path.dirname(fileURLToPath(import.meta.url)),
+            "../../drizzle",
+        ),
+    });
+    setDb(db as unknown as AppDb);
+});
+
+type Owner = Awaited<ReturnType<typeof createOwner>>;
+
+let count = 0;
+
+/** A sealed media with a thumbnail derivative. */
+async function sealed(
+    owner: Owner,
+    options: {
+        name?: string;
+        group?: string;
+        caption?: string;
+        uniquePath?: boolean;
+    } = {},
+) {
+    count += 1;
+    const mediaId = `replace-${count}`;
+    const record = await createMediaRecord({
+        fileName: "main.png",
+        mediaId,
+        userId: owner.user.id,
+        appId: owner.app.id,
+        originalFileName: options.name ?? `photo-${count}.png`,
+        mimeType: "image/png",
+        size: 100,
+        sha256: "a".repeat(64),
+        thumbnailGenerated: true,
+        accessControl: "public",
+        group: options.group,
+        caption: options.caption,
+        uniquePath: options.uniquePath,
+        temp: true,
+    });
+    await sealForTests({
+        userId: owner.user.id,
+        appId: owner.app.id,
+        mediaId,
+    });
+    await upsertDerivative(getDb(), {
+        mediaRowId: record.id,
+        name: "thumbnail",
+        status: "ready",
+        key: "thumb.webp",
+        size: 7,
+        bucket: "public",
+    });
+    return { mediaId, rowId: record.id };
+}
+
+/** A finished replacement upload for `replaces`, claimed for seal. */
+async function replacement(owner: Owner, replaces: string, size = 40) {
+    count += 1;
+    const mediaId = `upload-${count}`;
+    await createUploadingMediaRecord({
+        mediaId,
+        userId: owner.user.id,
+        appId: owner.app.id,
+        fileName: "main.png",
+        originalFileName: "new.png",
+        mimeType: "image/png",
+        size,
+    });
+    await completeUploadingMediaRecord({
+        mediaId,
+        fileName: "main.png",
+        mimeType: "image/png",
+        size,
+        sha256: "b".repeat(64),
+        thumbnailGenerated: true,
+        thumbnailSize: 5,
+        accessControl: "public",
+        replacesMediaId: replaces,
+    });
+    const token = `token-${count}`;
+    const claim = await claimSeal({
+        userId: owner.user.id,
+        appId: owner.app.id,
+        mediaId,
+        token,
+        claimMs: 60_000,
+    });
+    assert.equal(claim.status, "claimed");
+    return {
+        mediaId,
+        token,
+        rowId: (claim as { mediaRowId: string }).mediaRowId,
+    };
+}
+
+const content: ReplaceContent = {
+    fileName: "main.png",
+    mimeType: "image/png",
+    size: 40,
+    sha256: "b".repeat(64),
+    thumbnailGenerated: true,
+    thumbnailSize: 5,
+    metadata: { width: 2, height: 2 } as any,
+    processingStatus: "ready",
+};
+
+describe("commitReplace", () => {
+    test("gives the media the new content and keeps its ID and path", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner, {
+            name: "beach.png",
+            group: "/photos",
+            caption: "Beach",
+        });
+        await upsertDerivative(getDb(), {
+            mediaRowId: target.rowId,
+            name: "poster",
+            status: "ready",
+            key: "poster.webp",
+            size: 3,
+        });
+        const upload = await replacement(owner, target.mediaId);
+        const { changes: before } = await listMediaChanges({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            after: { seq: -1, mediaId: "" },
+            floor: -1,
+            limit: 100,
+        });
+        let ranWith: string | undefined;
+
+        const result = await commitReplace({
+            uploadRowId: upload.rowId,
+            token: upload.token,
+            content,
+            inTransaction: async (_tx, rowId) => {
+                ranWith = rowId;
+            },
+        });
+
+        assert.equal(result.status, "committed");
+        if (result.status !== "committed") return;
+        assert.equal(ranWith, target.rowId);
+        assert.equal(result.before.size, 100);
+        assert.deepEqual(result.oldDerivatives.map((d) => d.name).sort(), [
+            "poster",
+            "thumbnail",
+        ]);
+        const media = await getMediaRecord({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+        });
+        assert.equal(media?.size, 40);
+        assert.equal(media?.sha256, "b".repeat(64));
+        assert.equal(media?.originalFileName, "beach.png");
+        assert.equal(media?.group, "/photos");
+        assert.equal(media?.caption, "Beach");
+        assert.equal(media?.accessControl, "public");
+        const derivatives = await listDerivatives(getDb(), target.rowId);
+        assert.deepEqual(
+            derivatives.map((d) => [d.name, d.bucket, d.size]),
+            [["thumbnail", "public", 5]],
+        );
+
+        // The upload stays, replaced, and no longer counts toward storage.
+        const uploadRow = await getMediaRecord({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: upload.mediaId,
+        });
+        assert.ok(uploadRow?.replacedAt);
+        assert.equal(uploadRow?.temp, true);
+        assert.equal(uploadRow?.size, 0);
+        // Thumbnails don't count toward storage.
+        assert.equal(await totalMediaSize({ userId: owner.user.id }), 40);
+
+        // A retried seal answers with the replaced media.
+        const again = await claimSeal({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: upload.mediaId,
+            token: "retry",
+            claimMs: 60_000,
+        });
+        assert.deepEqual(again, {
+            status: "replaced",
+            mediaId: target.mediaId,
+        });
+
+        // The feed has the media again, with the new hash.
+        const { changes: after } = await listMediaChanges({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            after: { seq: -1, mediaId: "" },
+            floor: -1,
+            limit: 100,
+        });
+        const upserts = after.filter((c) => c.type === "upsert");
+        assert.equal(upserts.length, 1);
+        assert.equal(
+            upserts[0].type === "upsert" && upserts[0].media.sha256,
+            "b".repeat(64),
+        );
+        assert.ok(after[after.length - 1].seq > before[before.length - 1].seq);
+        assert.ok(after.every((c) => c.type !== "delete"));
+    });
+
+    test("refuses while the media is processing", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        await upsertDerivative(getDb(), {
+            mediaRowId: target.rowId,
+            name: "hls",
+            status: "processing",
+        });
+        assert.equal(await isMediaBusy(getDb(), target.rowId), true);
+        const upload = await replacement(owner, target.mediaId);
+        const result = await commitReplace({
+            uploadRowId: upload.rowId,
+            token: upload.token,
+            content,
+            inTransaction: async () => {},
+        });
+        assert.equal(result.status, "busy");
+        const media = await getMediaRecord({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+        });
+        assert.equal(media?.size, 100);
+    });
+
+    test("a queued job makes the media busy, but a hash job doesn't", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        await enqueue(getDb(), {
+            type: "media.hash",
+            payload: {},
+            mediaId: target.rowId,
+            maxAttempts: 1,
+        });
+        assert.equal(await isMediaBusy(getDb(), target.rowId), false);
+        await enqueue(getDb(), {
+            type: "media.publish",
+            payload: {},
+            mediaId: target.rowId,
+            maxAttempts: 1,
+        });
+        assert.equal(await isMediaBusy(getDb(), target.rowId), true);
+    });
+
+    test("reports a deleted target and a lost claim", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        const upload = await replacement(owner, target.mediaId);
+        assert.equal(
+            (
+                await commitReplace({
+                    uploadRowId: upload.rowId,
+                    token: "someone-else",
+                    content,
+                    inTransaction: async () => {},
+                })
+            ).status,
+            "lost",
+        );
+        await deleteMediaRecord(owner.user.id, target.mediaId);
+        assert.equal(
+            (
+                await commitReplace({
+                    uploadRowId: upload.rowId,
+                    token: upload.token,
+                    content,
+                    inTransaction: async () => {},
+                })
+            ).status,
+            "target_gone",
+        );
+    });
+});
+
+describe("updateMediaDetails", () => {
+    test("moves, renames and re-captions; the feed sees the move", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner, {
+            name: "a.png",
+            group: "/old",
+            caption: "Old",
+        });
+        const result = await updateMediaDetails({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+            update: {
+                group: "/new",
+                originalFileName: "b.png",
+                caption: null,
+            },
+        });
+        assert.equal(result.status, "updated");
+        if (result.status !== "updated") return;
+        assert.equal(result.after.group, "/new");
+        assert.equal(result.after.originalFileName, "b.png");
+        assert.equal(result.after.caption, undefined);
+        assert.deepEqual(changedFields(result.before, result.after), [
+            "path",
+            "caption",
+        ]);
+        const { changes } = await listMediaChanges({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            after: { seq: -1, mediaId: "" },
+            floor: -1,
+            limit: 100,
+        });
+        const deleted = changes.find((c) => c.type === "delete");
+        assert.equal(deleted?.type === "delete" && deleted.group, "/old");
+    });
+
+    test("keeps unique paths unique", async () => {
+        const owner = await createOwner();
+        await sealed(owner, {
+            name: "taken.png",
+            group: "/a",
+            uniquePath: true,
+        });
+        const moving = await sealed(owner, {
+            name: "free.png",
+            group: "/a",
+            uniquePath: true,
+        });
+        const result = await updateMediaDetails({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: moving.mediaId,
+            update: { originalFileName: "TAKEN.png" },
+        });
+        assert.equal(result.status, "path_taken");
+    });
+
+    test("a missing or unsealed media is missing", async () => {
+        const owner = await createOwner();
+        const result = await updateMediaDetails({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: "nope",
+            update: { caption: "x" },
+        });
+        assert.equal(result.status, "missing");
+    });
+});
+
+describe("planUpdate", () => {
+    const media = {
+        group: "/photos",
+        originalFileName: "beach.jpg",
+        uniquePath: true,
+    };
+
+    test("normalizes a unique path and keeps the other half", () => {
+        assert.deepEqual(planUpdate(media, { group: "photos/2027/" }), {
+            group: "/photos/2027",
+            originalFileName: "beach.jpg",
+        });
+        assert.deepEqual(planUpdate(media, { group: null }), {
+            group: "/",
+            originalFileName: "beach.jpg",
+        });
+    });
+
+    test("refuses a name with another extension", () => {
+        assert.throws(
+            () => planUpdate(media, { name: "beach.png" }),
+            InvalidPathError,
+        );
+        assert.throws(
+            () => planUpdate(media, { name: "a/b.jpg" }),
+            InvalidPathError,
+        );
+    });
+
+    test("takes a label group as given and clears empty values", () => {
+        assert.deepEqual(
+            planUpdate(
+                { ...media, uniquePath: false },
+                { group: "", caption: "", name: "BEACH.JPG" },
+            ),
+            { group: null, caption: null, originalFileName: "BEACH.JPG" },
+        );
+    });
+});
+
+describe("replacement checks", () => {
+    test("compares extensions ignoring case", () => {
+        assert.equal(extensionOf("a.JPG"), "jpg");
+        assert.equal(extensionOf("README"), "");
+    });
+
+    test("needs the same extension and a sealed media", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner, { name: "x.png" });
+        const base = {
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+        };
+        const found = await resolveReplacement({
+            ...base,
+            originalFileName: "other.PNG",
+        });
+        assert.equal(found.mediaId, target.mediaId);
+        await assert.rejects(
+            resolveReplacement({ ...base, originalFileName: "x.jpg" }),
+            (err: any) =>
+                err instanceof ReplaceRejectedError && err.status === 400,
+        );
+        await assert.rejects(
+            resolveReplacement({
+                ...base,
+                mediaId: "missing",
+                originalFileName: "x.png",
+            }),
+            ReplaceTargetGoneError,
+        );
+    });
+
+    test("a signature replaces only the media it was minted for", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner, { name: "x.png" });
+        const base = {
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+            originalFileName: "x.png",
+        };
+        await assert.rejects(
+            resolveReplacement({ ...base, signature: {} }),
+            (err: any) =>
+                err instanceof ReplaceRejectedError && err.status === 403,
+        );
+        await resolveReplacement({
+            ...base,
+            signature: { replacesMediaId: target.mediaId },
+        });
+        assert.throws(
+            () => checkSignatureUse({ replacesMediaId: "m1" }, undefined),
+            ReplaceRejectedError,
+        );
+        assert.throws(
+            () => checkSignatureUse({ replacesMediaId: "m1" }, "m2"),
+            ReplaceRejectedError,
+        );
+        checkSignatureUse({ replacesMediaId: "m1" }, "m1");
+        checkSignatureUse({}, undefined);
+        checkSignatureUse(undefined, "m2");
+    });
+});
+
+test("CDN invalidation covers both buckets under the endpoint's path", () => {
+    assert.deepEqual(mediaInvalidationPaths("abc", "https://cdn.example.com"), [
+        "/p/abc/*",
+        "/i/abc/*",
+    ]);
+    assert.deepEqual(
+        mediaInvalidationPaths("abc", "https://cdn.example.com/files/"),
+        ["/files/p/abc/*", "/files/i/abc/*"],
+    );
+});

@@ -28,6 +28,30 @@ export interface UploadOptions {
     fileName?: string;
     /** Defaults to the type for the file name's extension. */
     mimeType?: string;
+    /** The ID of a sealed file whose content this upload replaces when it is
+     * sealed. Prefer `replace`, which uploads and seals in one call. */
+    replaces?: string;
+}
+
+/** What `replace` accepts. The file keeps its ID, URLs, path, caption and
+ * access, so only the new content's name and type can be given. */
+export interface ReplaceOptions {
+    /** Defaults to the file's name for a path. It must have the same
+     * extension as the file it replaces. */
+    fileName?: string;
+    mimeType?: string;
+    processing?: ProcessingOverride;
+}
+
+/** What `update` changes. A field left out stays as it is. */
+export interface MediaUpdate {
+    /** The new group. For a file with a unique path, its folder, such as
+     * `/photos/2026`; empty or null moves it to `/`. */
+    group?: string | null;
+    /** The new file name, with the same extension. */
+    name?: string;
+    /** The new caption; empty or null clears it. */
+    caption?: string | null;
 }
 
 export interface MediaStats {
@@ -81,7 +105,8 @@ export interface SealOptions {
 export type WebhookEvent =
     | "media.processing.ready"
     | "media.processing.failed"
-    | "media.captions.ready";
+    | "media.captions.ready"
+    | "media.updated";
 
 export interface WebhookEndpoint {
     id: string;
@@ -158,11 +183,16 @@ export class MediaLit {
      * request reaches (for example "../signature/create") when an app passes
      * a user-supplied ID, so it is rejected before any request is made.
      */
-    private mediaUrl(action: "get" | "seal" | "delete", mediaId: string) {
+    private mediaUrl(
+        action: "get" | "seal" | "delete" | null,
+        mediaId: string,
+    ) {
         if (typeof mediaId !== "string" || !/^[A-Za-z0-9_-]+$/.test(mediaId)) {
             throw new Error(INVALID_MEDIA_ID);
         }
-        return `${this.endpoint}/media/${action}/${mediaId}`;
+        return action
+            ? `${this.endpoint}/media/${action}/${mediaId}`
+            : `${this.endpoint}/media/${mediaId}`;
     }
 
     private authHeaders(): Record<string, string> {
@@ -217,6 +247,11 @@ export class MediaLit {
         if (options.caption) formData.append("caption", options.caption);
         if (options.group) formData.append("group", options.group);
         if (options.uniquePath) formData.append("uniquePath", "true");
+        if (options.replaces) {
+            // Checked here too, so a bad ID never reaches the server.
+            this.mediaUrl("get", options.replaces);
+            formData.append("replaces", options.replaces);
+        }
 
         const response = await fetch(`${this.endpoint}/media/create`, {
             method: "POST",
@@ -229,6 +264,46 @@ export class MediaLit {
         if (!response.ok) {
             const error = await response.json();
             throw new Error(error.error || "Upload failed");
+        }
+
+        return response.json();
+    }
+
+    /** Replaces a sealed file's content and returns the file. It keeps its
+     * ID and URLs; cached copies refresh within minutes. The new file must
+     * have the same extension. Fails with 409 while the file is still
+     * processing. */
+    async replace(
+        mediaId: string,
+        file: FileInput,
+        options: ReplaceOptions = {},
+    ): Promise<Media> {
+        const upload = await this.upload(file, {
+            fileName: options.fileName,
+            mimeType: options.mimeType,
+            replaces: mediaId,
+        });
+        return await this.seal(upload.mediaId, {
+            processing: options.processing,
+        });
+    }
+
+    /** Moves, renames or re-captions a sealed file and returns it. Its ID,
+     * URLs and content stay. A file with a unique path keeps it unique:
+     * moving it where another file is fails with 409. */
+    async update(mediaId: string, changes: MediaUpdate): Promise<Media> {
+        const response = await fetch(this.mediaUrl(null, mediaId), {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+            body: JSON.stringify(changes),
+        });
+
+        if (!response.ok) {
+            const error = await response.json().catch(() => ({}));
+            throw new Error(error.error || "Failed to update media");
         }
 
         return response.json();
@@ -356,7 +431,12 @@ export class MediaLit {
         return response.json();
     }
 
-    async getSignature(options: { group?: string } = {}): Promise<string> {
+    /** A signature for one client-side upload. With `replaces`, the upload
+     * may replace that file's content, and nothing else; without it, the
+     * signature can't replace files. */
+    async getSignature(
+        options: { group?: string; replaces?: string } = {},
+    ): Promise<string> {
         const response = await fetch(
             `${this.endpoint}/media/signature/create`,
             {
@@ -367,6 +447,7 @@ export class MediaLit {
                 },
                 body: JSON.stringify({
                     ...(options.group ? { group: options.group } : {}),
+                    ...(options.replaces ? { replaces: options.replaces } : {}),
                 }),
             },
         );

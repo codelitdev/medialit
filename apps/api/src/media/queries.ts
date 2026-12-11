@@ -12,6 +12,7 @@ import {
     getMediaRecord,
     listMedia,
     totalMediaSize,
+    type MediaRecord,
 } from "@/db";
 
 export function buildMediaCountQuery({
@@ -46,7 +47,7 @@ export async function getMedia({
     userId: string;
     appId: string;
     mediaId: string;
-}): Promise<MediaWithUserId | null> {
+}): Promise<MediaRecord | null> {
     const row = await getMediaRecord({ userId, appId, mediaId });
     return row;
 }

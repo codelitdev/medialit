@@ -456,6 +456,7 @@ export function createDashboardRouter(auth: MedialitAuth) {
             userId: owned.user.id,
             appId: owned.app.id,
             group: req.body?.group,
+            replacesMediaId: req.body?.replaces,
         });
         res.json({ signature, endpoint: auth.publicApiUrl });
     });

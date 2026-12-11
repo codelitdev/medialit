@@ -9,7 +9,7 @@ import {
     maxFileUploadSizeSubscribed,
     UPLOAD_HEARTBEAT_MS,
 } from "../config/constants";
-import { touchUploadingMediaRecord } from "@/db";
+import { touchUploadingMediaRecord, type MediaRecord } from "@/db";
 import { abandonUpload, finalizeStoredUpload, startUpload } from "./ingest";
 import { SEAL_IN_PROGRESS } from "./seal";
 import { MULTIPART_OVERHEAD_BYTES } from "./upload-guards";
@@ -23,13 +23,26 @@ import {
     getMediaSchema,
     mediaChangesSchema,
     sealMediaSchema,
+    updateMediaSchema,
     uploadMediaSchema,
 } from "./schemas";
+import {
+    MediaNotFoundError,
+    updateMedia as updateMediaDetails,
+} from "./update";
 import {
     CursorExpiredError,
     InvalidCursorError,
     getMediaChanges as listChanges,
 } from "./changes";
+import {
+    MediaBusyError,
+    ReplaceRejectedError,
+    ReplaceTargetGoneError,
+    checkSignatureUse,
+    replacesValue,
+    resolveReplacement,
+} from "./replace";
 import {
     InvalidPathError,
     PathTakenError,
@@ -41,8 +54,14 @@ import {
 function validateUploadOptions(
     fields: Record<string, string>,
 ): Joi.ValidationResult {
-    const { caption, access, group, uniquePath } = fields;
-    return uploadMediaSchema.validate({ caption, access, group, uniquePath });
+    const { caption, access, group, uniquePath, replaces } = fields;
+    return uploadMediaSchema.validate({
+        caption,
+        access,
+        group,
+        uniquePath,
+        replaces,
+    });
 }
 
 export async function uploadMedia(
@@ -110,6 +129,32 @@ export async function uploadMedia(
         return res.status(400).json({ error: invalid });
     }
 
+    // A replacement upload (issue #308), checked before the file is kept.
+    const replacesId = replacesValue(received.fields.replaces);
+    let replaces: MediaRecord | undefined;
+    try {
+        checkSignatureUse(req.signatureAuth, replacesId);
+        if (replacesId) {
+            replaces = await resolveReplacement({
+                userId,
+                appId,
+                mediaId: replacesId,
+                originalFileName: received.originalFileName,
+                signature: req.signatureAuth,
+            });
+        }
+    } catch (err: any) {
+        await abandonUpload(received);
+        if (
+            err instanceof ReplaceRejectedError ||
+            err instanceof ReplaceTargetGoneError
+        ) {
+            return res.status(err.status).json({ error: err.message });
+        }
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+
     try {
         const mediaId = await finalizeStoredUpload({
             transport: "form",
@@ -126,6 +171,12 @@ export async function uploadMedia(
             signature: getSignatureFromReq(req),
             hash: received.hash,
             uniquePath,
+            replaces: replaces
+                ? {
+                      mediaId: replaces.mediaId,
+                      accessControl: replaces.accessControl,
+                  }
+                : undefined,
         });
 
         const media = await mediaService.getMediaDetails({
@@ -285,6 +336,41 @@ export async function deleteMedia(req: any, res: any) {
     }
 }
 
+/* Changes a sealed media's path or caption (issue #308). Its ID, URLs and
+   content stay. */
+export async function updateMedia(req: any, res: any) {
+    const { mediaId } = req.params;
+    const { error, value } = updateMediaSchema.validate(req.body ?? {});
+    if (error) {
+        return res.status(400).json({ error: error.message });
+    }
+
+    try {
+        await updateMediaDetails({
+            userId: req.user.id,
+            appId: req.appId,
+            mediaId,
+            update: value,
+        });
+        const media = await mediaService.getMediaDetails({
+            userId: req.user.id,
+            appId: req.appId,
+            mediaId,
+        });
+        return res.status(200).json(media);
+    } catch (err: any) {
+        if (
+            err instanceof MediaNotFoundError ||
+            err instanceof InvalidPathError ||
+            err instanceof PathTakenError
+        ) {
+            return res.status(err.status).json({ error: err.message });
+        }
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+}
+
 /* HTTP status for an error from mediaService.sealMedia. Shared by the
    API-key route and the dashboard's session route. */
 export function sealErrorStatus(err: { message?: string }): number {
@@ -296,6 +382,9 @@ export function sealErrorStatus(err: { message?: string }): number {
     // Another sealed media in the app is at this unique path; the media
     // stays temporary.
     if (err instanceof PathTakenError) return 409;
+    // A replacement upload whose media is gone, or still processing.
+    if (err instanceof ReplaceTargetGoneError) return 404;
+    if (err instanceof MediaBusyError) return 409;
     return 500;
 }
 

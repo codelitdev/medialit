@@ -35,6 +35,7 @@ const EVENT_LABELS: Record<WebhookEvent, string> = {
     "media.processing.ready": "Processing finished",
     "media.processing.failed": "Processing failed",
     "media.captions.ready": "Captions finished or failed",
+    "media.updated": "File replaced, moved or renamed",
 };
 
 function describeTest(result: WebhookTestResult): string {
