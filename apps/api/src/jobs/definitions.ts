@@ -18,6 +18,7 @@ import { posterJob } from "../media/poster";
 import { mp4Job } from "../media/mp4";
 import { hlsJob } from "../media/hls";
 import { captionsJobDefinition } from "../media/captions";
+import { appPurgeJob } from "../media/app-purge";
 import {
     mediaHashBackfillJob,
     mediaHashBackfillPeriodic,
@@ -84,6 +85,7 @@ export const jobDefinitions: JobDefinition[] = [
     mediaHashJob,
     mediaHashBackfillJob,
     webhookDeliverJob(),
+    appPurgeJob,
 ];
 
 export const periodicJobs: PeriodicJob[] = [

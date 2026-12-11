@@ -21,6 +21,7 @@ import {
 import type { MediaKind } from "../media/kind.js";
 import { getDb, type AppDb } from "./client.js";
 import { recordThumbnailDerivative, type Executor } from "./derivatives.js";
+import { enqueueAppPurge } from "../media/purge-queue.js";
 import {
     apiKeys,
     apps,
@@ -580,6 +581,9 @@ export async function softDeleteApp(
                     inArray(jobs.status, ["queued", "running"]),
                 ),
             );
+        // Queued after the cancel above, so it isn't cancelled with the
+        // app's other jobs. The purge removes the app's files (issue #324).
+        await enqueueAppPurge(tx, existing.id);
     });
 }
 
@@ -1137,8 +1141,12 @@ export async function totalMediaSize(
     db: Pick<AppDb, "select"> = getDb(),
 ): Promise<number> {
     // Unsealed uploads occupy storage too. Skipping them let an account stack
-    // uploads past its quota before sealing.
-    const filters = [eq(media.userId, input.userId)];
+    // uploads past its quota before sealing. Media of deleted apps doesn't
+    // count: the `app.purge` job is removing it (issue #324).
+    const filters = [
+        eq(media.userId, input.userId),
+        sql`not exists (select 1 from ${apps} where ${apps.id} = ${media.appId} and ${apps.deleted})`,
+    ];
     if (input.appId) filters.push(eq(media.appId, input.appId));
     const [row] = await db
         .select({ total: sql<number>`coalesce(sum(${media.size}), 0)::float8` })
@@ -1228,6 +1236,37 @@ export async function listMediaRecordsByIds(input: {
             ),
         );
     return rows.map(mapMedia);
+}
+
+/**
+ * Up to `limit` of an app's media rows, finished uploads or not, ordered by
+ * row ID and starting after `afterId`. For the `app.purge` job.
+ */
+export async function listAppMediaForPurge(input: {
+    appRowId: string;
+    afterId?: string;
+    limit: number;
+}): Promise<MediaRecord[]> {
+    const db = getDb();
+    const filters = [eq(media.appId, input.appRowId)];
+    if (input.afterId) filters.push(gt(media.id, input.afterId));
+    const rows = await db
+        .select()
+        .from(media)
+        .where(and(...filters))
+        .orderBy(asc(media.id))
+        .limit(input.limit);
+    return rows.map(mapMedia);
+}
+
+/** How many media rows an app has, finished uploads or not. */
+export async function countAppMediaRows(appRowId: string): Promise<number> {
+    const db = getDb();
+    const [row] = await db
+        .select({ count: count() })
+        .from(media)
+        .where(eq(media.appId, appRowId));
+    return Number(row?.count ?? 0);
 }
 
 export async function deleteMediaRecord(

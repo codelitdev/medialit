@@ -17,7 +17,7 @@ import generateKey from "./utils/generate-key";
 
 /** Removes what an upload left in the private bucket: unfinished multipart
  * parts (only an abort removes those) and every object in its folder. */
-async function removeStoredUpload(media: MediaRecord): Promise<void> {
+export async function removeStoredUpload(media: MediaRecord): Promise<void> {
     const folder = generateKey({
         mediaId: media.mediaId,
         path: Constants.PathKey.PRIVATE,
