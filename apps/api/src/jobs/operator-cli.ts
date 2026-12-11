@@ -6,6 +6,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { JOB_STATUSES } from "../db/schema/domain";
 import { cancel, JOBS_CHANNEL, ms, rows, type Executor } from "./queue";
 import { WORKER_SEEN_WITHIN_MS } from "./runner";
+import { enqueueAppPurge } from "../media/purge-queue";
 
 export type JobsCliIo = {
     db: Executor;
@@ -23,9 +24,12 @@ export const JOBS_CLI_USAGE = `Usage:
   jobs cancel <jobId>
   jobs cancel [--type <type>] [--since <age>] [--yes]
   jobs workers
+  jobs purge-deleted-apps [--yes]
 
 <age> is a number and a unit, such as 30m, 1h or 2d. Bulk retry and cancel
-print how many jobs they would change, and change them only with --yes.`;
+print how many jobs they would change, and change them only with --yes.
+purge-deleted-apps lists deleted apps that still have media, and queues an
+app.purge job for each only with --yes.`;
 
 class UsageError extends Error {}
 
@@ -400,6 +404,78 @@ async function workers(io: JobsCliIo) {
     }
 }
 
+type DeletedAppWithMedia = {
+    id: string;
+    appId: string;
+    userId: string;
+    count: string;
+    bytes: string;
+};
+
+function formatBytes(bytes: number): string {
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = bytes;
+    let unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024;
+        unit++;
+    }
+    return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
+}
+
+/**
+ * Deleted apps that still have media (issue #324): apps deleted before
+ * deleting an app purged its files, or whose purge gave up.
+ */
+async function purgeDeletedApps(io: JobsCliIo, flags: Flags) {
+    const found = await rows<DeletedAppWithMedia>(
+        io.db,
+        sql`SELECT apps.id, apps.app_id AS "appId", apps.user_id AS "userId",
+                count(media.id) AS count,
+                coalesce(sum(media.size), 0)
+                    + coalesce((SELECT sum(d.size) FROM derivatives d
+                        JOIN media m ON m.id = d.media_id
+                        WHERE m.app_id = apps.id AND d.status = 'ready'
+                        AND d.name <> 'thumbnail'), 0) AS bytes
+            FROM apps JOIN media ON media.app_id = apps.id
+            WHERE apps.deleted
+            GROUP BY apps.id
+            ORDER BY apps.updated_at`,
+    );
+    if (found.length === 0) {
+        io.out("No deleted app has media left.");
+        return;
+    }
+    for (const line of table(
+        ["APP", "USER", "MEDIA", "STORAGE"],
+        found.map((app) => [
+            app.appId,
+            app.userId,
+            Number(app.count),
+            formatBytes(Number(app.bytes)),
+        ]),
+    )) {
+        io.out(line);
+    }
+    const totalCount = found.reduce((sum, app) => sum + Number(app.count), 0);
+    const totalBytes = found.reduce((sum, app) => sum + Number(app.bytes), 0);
+    io.out("");
+    io.out(
+        `${found.length} deleted apps, ${totalCount} media items, ${formatBytes(totalBytes)}.`,
+    );
+    if (!flags.yes) {
+        io.out("Run again with --yes to queue an app.purge job for each.");
+        return;
+    }
+    let queued = 0;
+    for (const app of found) {
+        if (await enqueueAppPurge(io.db, app.id)) queued++;
+    }
+    io.out(
+        `Queued ${queued} app.purge jobs; ${found.length - queued} were already queued or running.`,
+    );
+}
+
 /** Runs one command. Returns the exit code. */
 export async function runJobsCli(
     argv: string[],
@@ -431,6 +507,9 @@ export async function runJobsCli(
                 return await cancelCommand(io, flags);
             case "workers":
                 await workers(io);
+                return 0;
+            case "purge-deleted-apps":
+                await purgeDeletedApps(io, flags);
                 return 0;
             default:
                 io.err(JOBS_CLI_USAGE);

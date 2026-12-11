@@ -471,8 +471,11 @@ docker compose exec medialit-worker bun apps/api/scripts/jobs.ts stats
 | `jobs cancel <jobId>`                                       | Cancel a waiting or running job                                                     |
 | `jobs cancel --type <type> --yes`                           | Cancel many                                                                         |
 | `jobs workers`                                              | Each worker, its job classes, and when it was last seen                             |
+| `jobs purge-deleted-apps --yes`                             | Delete the files of deleted apps that still have files                              |
 
-Without `--yes`, `retry` and `cancel` with filters only print how many jobs they would change.
+Without `--yes`, `retry` and `cancel` with filters only print how many jobs they would change, and `purge-deleted-apps` only lists the deleted apps that still have files, with how many and how much storage.
+
+Deleting an app queues an `app.purge` job, which deletes all of the app's files. Apps deleted on versions before 0.10 kept their files: run `jobs purge-deleted-apps` once after upgrading to remove them. Like deleting a single file, purging an app does not invalidate the CDN, so a CDN can keep serving its cached copies of the deleted files until they expire.
 
 ### Check the queue with SQL
 
