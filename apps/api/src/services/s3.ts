@@ -30,6 +30,7 @@ import {
     CDN_MAX_AGE,
     CDN_ENDPOINT,
     DISABLE_TAGGING,
+    MEDIA_CACHE_CONTROL,
     UPLOAD_PART_CONCURRENCY,
     UPLOAD_PART_SIZE_BYTES,
 } from "../config/constants";
@@ -139,9 +140,13 @@ export const putObject = async (
     }
     const bucket = params.Bucket || cloudBucket;
     const { Bucket, ...restParams } = params;
-    const command = new PutObjectCommand(
-        Object.assign({}, { Bucket: bucket }, restParams),
-    );
+    // Every media object gets a short Cache-Control: a replaced file keeps
+    // its URL, so a CDN must not keep the old content past this.
+    const command = new PutObjectCommand({
+        Bucket: bucket,
+        ...restParams,
+        CacheControl: restParams.CacheControl || MEDIA_CACHE_CONTROL,
+    });
     const response = await getS3Client(bucket).send(command, options);
     return response;
 };
@@ -169,7 +174,7 @@ export const streamToObject = (params: {
             Key: params.Key,
             Body: params.Body,
             ContentType: params.ContentType,
-            CacheControl: params.CacheControl,
+            CacheControl: params.CacheControl || MEDIA_CACHE_CONTROL,
         },
         partSize: UPLOAD_PART_SIZE_BYTES,
         queueSize: UPLOAD_PART_CONCURRENCY,

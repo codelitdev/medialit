@@ -5,6 +5,7 @@ import {
     cloudRegion,
     DISABLE_TAGGING,
     maxFileUploadSizeSubscribed,
+    MEDIA_CACHE_CONTROL,
     SIGNATURE_VALIDITY_MINUTES,
     UPLOAD_PART_CONCURRENCY,
     UPLOAD_PART_SIZE_BYTES,
@@ -261,8 +262,15 @@ export async function handleTusUploadCreate(req: any, upload: any) {
             mimeType,
             declaredSize: upload.size,
         });
-        // The S3 store sets the object's Content-Type from this.
-        return { metadata: { ...metadata, contentType: mimeType } };
+        // The S3 store sets the object's Content-Type and Cache-Control from
+        // these. Cache-Control is the server's, never the client's.
+        return {
+            metadata: {
+                ...metadata,
+                contentType: mimeType,
+                cacheControl: MEDIA_CACHE_CONTROL,
+            },
+        };
     } catch (err: any) {
         logger.error({ err }, "Error creating tus upload record");
         throw err;

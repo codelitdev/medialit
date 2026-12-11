@@ -775,6 +775,22 @@ export async function runIntegrationTests(
         return track(JSON.parse(text(finished.headers.get("media"), "media")));
     }
 
+    async function assertShortCache(
+        fileUrl: unknown,
+        label: string,
+    ): Promise<void> {
+        const response = await fetch(text(fileUrl, "file URL"), {
+            signal: AbortSignal.timeout(30_000),
+        });
+        await response.arrayBuffer();
+        assert.equal(response.status, 200);
+        assert.match(
+            response.headers.get("cache-control") ?? "",
+            /max-age=\d+/,
+            `${label} has no Cache-Control`,
+        );
+    }
+
     /** A file URL without its query: private URLs are signed afresh on
      * every request. */
     function urlPath(value: unknown): string {
@@ -792,6 +808,10 @@ export async function runIntegrationTests(
         );
         const mediaId = text(original.mediaId, "mediaId");
         const start = await drainChanges(folder);
+        // The file keeps its URL when replaced, so even a new upload must
+        // be stored with a short Cache-Control, or a CDN could keep the old
+        // content for its default TTL.
+        await assertShortCache(original.file, "a form-data upload");
 
         // Form-data: the upload is temporary until sealed, and sealing it
         // returns the replaced file with the new content.
@@ -825,6 +845,7 @@ export async function runIntegrationTests(
         // tus, then one download: the newest content, byte for byte.
         const third = generatePng(96, 48);
         const tusUpload = object(await tusReplace(mediaId, third, "x.png"));
+        await assertShortCache(tusUpload.file, "a tus upload");
         const final = await sealRunMedia(tusUpload);
         assert.equal(final.mediaId, mediaId);
         await deleteRunMedia(text(tusUpload.mediaId, "mediaId"));
