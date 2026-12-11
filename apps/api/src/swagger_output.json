@@ -1400,6 +1400,105 @@
                 "operationId": "listMedia"
             }
         },
+        "/media/changes": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "List Media Changes",
+                "description": "What changed in the app since a cursor, for keeping a copy of its files in sync. Without a cursor, the feed starts with every sealed media. Changes come in the order they happened, and each comes once: an `upsert` carries the media as it is now, and a `delete` the path it left. Store the returned cursor and send it next time; while `hasMore` is true, ask again at once. A move to another path appears as a delete at the old path and an upsert at the new one. Deletes are kept for 30 days: an older cursor gets 410, and the client syncs again without a cursor.",
+                "responses": {
+                    "200": {
+                        "description": "Changes after the cursor, oldest first",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaChangesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, or the cursor is not one this endpoint returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "410": {
+                        "description": "The cursor is older than the retention window. Sync again from the start, without a cursor.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "example": "cursor_expired"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaChangesQuery"
+                            }
+                        }
+                    }
+                },
+                "operationId": "listMediaChanges"
+            }
+        },
         "/media/seal/{mediaId}": {
             "post": {
                 "tags": ["Media"],
@@ -2034,6 +2133,136 @@
                         "description": "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`."
                     }
                 },
+                "additionalProperties": false
+            },
+            "MediaChangesQuery": {
+                "type": "object",
+                "properties": {
+                    "cursor": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": "The cursor from the last response. Leave it out to start from the beginning: every sealed media, then what changes after"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000,
+                        "default": 100
+                    },
+                    "folder": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "Only changes in this folder or a folder below it, ignoring case, matched like the folder filter of POST /media/get"
+                    }
+                },
+                "additionalProperties": false
+            },
+            "MediaChangesResponse": {
+                "type": "object",
+                "properties": {
+                    "changes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["upsert", "delete"]
+                                },
+                                "media": {
+                                    "type": "object",
+                                    "properties": {
+                                        "mediaId": {
+                                            "type": "string"
+                                        },
+                                        "originalFileName": {
+                                            "type": "string"
+                                        },
+                                        "mimeType": {
+                                            "type": "string"
+                                        },
+                                        "size": {
+                                            "type": "number",
+                                            "format": "float"
+                                        },
+                                        "sha256": {
+                                            "type": "string",
+                                            "pattern": "^[0-9a-f]{64}$",
+                                            "nullable": true,
+                                            "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                                        },
+                                        "uniquePath": {
+                                            "type": "boolean",
+                                            "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                                        },
+                                        "access": {
+                                            "type": "string",
+                                            "enum": ["public", "private"]
+                                        },
+                                        "thumbnail": {
+                                            "type": "string"
+                                        },
+                                        "caption": {
+                                            "type": "string"
+                                        },
+                                        "group": {
+                                            "type": "string"
+                                        },
+                                        "createdAt": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        },
+                                        "updatedAt": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        }
+                                    },
+                                    "required": [
+                                        "mediaId",
+                                        "originalFileName",
+                                        "mimeType",
+                                        "size",
+                                        "sha256",
+                                        "uniquePath",
+                                        "access",
+                                        "createdAt",
+                                        "updatedAt"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "For an upsert: the media as it is now. Its file and derivatives come from POST /media/get/{mediaId}."
+                                },
+                                "mediaId": {
+                                    "type": "string",
+                                    "description": "For a delete"
+                                },
+                                "group": {
+                                    "type": "string",
+                                    "description": "For a delete: the group the media left. Absent when it had none."
+                                },
+                                "originalFileName": {
+                                    "type": "string",
+                                    "description": "For a delete: the file name the media left"
+                                },
+                                "deletedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "description": "For a delete"
+                                }
+                            },
+                            "required": ["type"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "cursor": {
+                        "type": "string",
+                        "description": "Send this next time to get the changes after these"
+                    },
+                    "hasMore": {
+                        "type": "boolean",
+                        "description": "More changes follow; ask again at once with `cursor`"
+                    }
+                },
+                "required": ["changes", "cursor", "hasMore"],
                 "additionalProperties": false
             },
             "SignatureResponse": {

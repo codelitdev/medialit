@@ -208,6 +208,18 @@ Every media response has a **`sha256`**: the SHA-256 of the file's bytes, as low
 - The hash always describes the file that `file` serves. When the app converts images to [WebP](#image-processing), sealing replaces the hash of the original with the hash of the WebP.
 - To check whether a file is already uploaded, list media with the `sha256` filter: `POST /media/get` with `{ "sha256": "…" }`, `medialit.list(1, 10, { sha256 })` in the Node SDK, or `list_media` over MCP. Only sealed files are listed.
 
+## Changes feed
+
+To keep a copy of an app's files in sync, for example in a desktop or mobile app, ask the **changes feed** what changed since you last looked, instead of listing every file again. Call `POST /media/changes`, or `medialit.changes()` in the Node SDK.
+
+- The first call, without a cursor, returns every sealed file. Each response has a `cursor`. Store it and send it next time to get only what changed after it. While `hasMore` is `true`, call again at once with the new cursor.
+- Each change is an `upsert` or a `delete`. An `upsert` carries the file as it is now: its group, name, size, `sha256`, type and `updatedAt`. Fetch the file itself with `POST /media/get/{mediaId}`. A `delete` carries the `mediaId`, plus the group and name the file had.
+- Changes come in the order they happened, and each comes once. A file sealed, changed and deleted between two calls comes once, as its latest state, or as its delete.
+- A file moved to another path comes as a `delete` at the old path, then an `upsert` at the new one.
+- Pass `folder`, such as `/photos`, to follow only that folder and the folders below it. It matches like the [folder filter](#unique-paths). Temporary uploads aren't in the feed until they are sealed.
+- MediaLit keeps deletes for 30 days. A cursor older than that gets `410 Gone` with `cursor_expired`, and the Node SDK throws `CursorExpiredError`. Sync again from the start, without a cursor, and compare with your local copy.
+- Processing, captions and other derivatives don't add changes. A file's `thumbnail` does, as does a new `sha256` when MediaLit hashes an older file.
+
 ## Limits
 
 Your plan sets the largest file you can upload and your total storage. Uploads that would go over either limit are refused with a message you can show to the user. When you [self-host](/docs/self-hosting), you set the limits yourself.

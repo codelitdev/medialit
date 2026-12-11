@@ -6,6 +6,7 @@ import {
     integer,
     jsonb,
     pgTable,
+    primaryKey,
     text,
     timestamp,
     uniqueIndex,
@@ -150,6 +151,13 @@ export const media = pgTable(
          * media in the app sits at the same group and originalFileName,
          * ignoring case. */
         uniquePath: boolean("unique_path").notNull().default(false),
+        /** Where the media sits in the app's changes feed (issue #307).
+         * The `media_record_change` trigger sets it from the app's counter
+         * whenever a sealed media changes in a field the feed returns.
+         * Media unchanged since the feed began stays 0. */
+        changeSeq: bigint("change_seq", { mode: "number" })
+            .notNull()
+            .default(0),
         /** The token of the seal that holds this media, and when its claim
          * expires. Set only while a seal is converting and copying. */
         sealClaim: text("seal_claim"),
@@ -178,6 +186,10 @@ export const media = pgTable(
                 sql`lower(${table.originalFileName})`,
             )
             .where(sql`${table.temp} = false`),
+        // Pages through the changes feed in order.
+        changes: index("media_app_change_seq_idx")
+            .on(table.appId, table.changeSeq, table.mediaId)
+            .where(sql`${table.temp} = false`),
         // One sealed unique-path media per path in an app, ignoring case.
         // The last guard against two seals racing for one path.
         uniquePath: uniqueIndex("media_app_unique_path_idx")
@@ -187,6 +199,47 @@ export const media = pgTable(
                 sql`lower(${table.originalFileName})`,
             )
             .where(sql`${table.uniquePath} = true and ${table.temp} = false`),
+    }),
+);
+
+/**
+ * Each app's changes feed counter (issue #307). `last_seq` is the last
+ * sequence number given out; incrementing it locks the row, so changes in
+ * one app get numbers in commit order. `pruned_seq` is the highest sequence
+ * number of a delete pruned from `media_tombstones`: a cursor before it may
+ * have missed one.
+ */
+export const mediaChangeCounters = pgTable("media_change_counters", {
+    appId: text("app_id")
+        .primaryKey()
+        .references(() => apps.id, { onDelete: "cascade" }),
+    lastSeq: bigint("last_seq", { mode: "number" }).notNull().default(0),
+    prunedSeq: bigint("pruned_seq", { mode: "number" }).notNull().default(0),
+});
+
+/**
+ * Sealed media deleted, or moved from a path, for the changes feed (issue
+ * #307). Written by the `media_record_change` triggers; pruned after
+ * `MEDIA_TOMBSTONE_RETENTION_DAYS`. `group` and `original_file_name` are
+ * the path the media left.
+ */
+export const mediaTombstones = pgTable(
+    "media_tombstones",
+    {
+        appId: text("app_id")
+            .notNull()
+            .references(() => apps.id, { onDelete: "cascade" }),
+        seq: bigint("seq", { mode: "number" }).notNull(),
+        mediaId: text("media_id").notNull(),
+        group: text("group_name"),
+        originalFileName: text("original_file_name").notNull(),
+        deletedAt: timestamp("deleted_at", { withTimezone: true })
+            .notNull()
+            .defaultNow(),
+    },
+    (table) => ({
+        pk: primaryKey({ columns: [table.appId, table.seq] }),
+        deletedAt: index("media_tombstones_deleted_at_idx").on(table.deletedAt),
     }),
 );
 

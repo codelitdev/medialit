@@ -1,4 +1,4 @@
-import type { Media } from "./types";
+import type { Media, MediaChanges } from "./types";
 import { readFile } from "fs/promises";
 import { basename } from "path";
 import { Readable } from "stream";
@@ -121,6 +121,16 @@ export type WebhookTestResult =
 
 // Type to handle both file paths and buffers/streams
 export type FileInput = string | Buffer | Readable;
+
+/** Thrown by `changes` when the cursor is older than the server keeps
+ * deletes (30 days). Sync again from the start: call `changes` without a
+ * cursor. */
+export class CursorExpiredError extends Error {
+    constructor(message = "The cursor is too old; sync again without one") {
+        super(message);
+        this.name = "CursorExpiredError";
+    }
+}
 
 export class MediaLit {
     private apiKey?: string;
@@ -310,6 +320,42 @@ export class MediaLit {
         return response.json();
     }
 
+    /** What changed in the app since `cursor`, oldest first: files sealed
+     * or changed (`upsert`) and deleted (`delete`). Without a cursor, the
+     * feed starts with every sealed file. Store the returned cursor and pass
+     * it next time; while `hasMore` is true, call again at once. Throws
+     * `CursorExpiredError` when the cursor is too old. */
+    async changes(
+        options: {
+            cursor?: string;
+            /** Changes per call: 1 to 1000. Defaults to 100. */
+            limit?: number;
+            /** Only changes in this folder or below it, such as `/photos`,
+             * ignoring case. */
+            folder?: string;
+        } = {},
+    ): Promise<MediaChanges> {
+        const response = await fetch(`${this.endpoint}/media/changes`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+            body: JSON.stringify(options),
+        });
+
+        if (response.status === 410) {
+            const error = await response.json().catch(() => ({}));
+            throw new CursorExpiredError(error.message);
+        }
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || "Failed to list changes");
+        }
+
+        return response.json();
+    }
+
     async getSignature(options: { group?: string } = {}): Promise<string> {
         const response = await fetch(
             `${this.endpoint}/media/signature/create`,
@@ -488,6 +534,9 @@ export class MediaLit {
 
 export type {
     Media,
+    MediaChange,
+    MediaChangeItem,
+    MediaChanges,
     MediaDerivative,
     CaptionFiles,
     MediaMetadata,

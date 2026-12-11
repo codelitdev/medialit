@@ -73,3 +73,42 @@ export interface MediaMetadata {
     /** The container or image format. */
     format?: string;
 }
+
+/** A sealed file as the changes feed returns it: what `list` returns,
+ * plus when it last changed. */
+export interface MediaChangeItem {
+    mediaId: string;
+    originalFileName: string;
+    mimeType: string;
+    size: number;
+    sha256: string | null;
+    uniquePath: boolean;
+    access: AccessControl;
+    /** Empty when the file has no thumbnail. */
+    thumbnail: string;
+    caption?: string;
+    group?: string;
+    createdAt: string;
+    updatedAt: string;
+}
+
+/** One change in the feed. A move to another path comes as a `delete` at
+ * the old path, then an `upsert` at the new one. */
+export type MediaChange =
+    | { type: "upsert"; media: MediaChangeItem }
+    | {
+          type: "delete";
+          mediaId: string;
+          /** The group the file left; missing when it had none. */
+          group?: string;
+          originalFileName: string;
+          deletedAt: string;
+      };
+
+export interface MediaChanges {
+    changes: MediaChange[];
+    /** Send this to `changes` next time. */
+    cursor: string;
+    /** More changes follow: call `changes` again at once with `cursor`. */
+    hasMore: boolean;
+}

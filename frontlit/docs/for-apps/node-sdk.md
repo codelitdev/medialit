@@ -105,6 +105,33 @@ const media = await medialit.list(1, 20, {
 
 Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access`, `group`, `folder` and `sha256` filters. `folder` lists a folder and the folders below it, such as `/photos`; see [Unique paths](/docs/concepts#unique-paths). Filter by `sha256` to check whether a file is already uploaded; see [Content hashes](/docs/concepts#content-hashes).
 
+## changes
+
+```ts
+import { CursorExpiredError } from "medialit";
+
+let cursor = await loadCursor(); // undefined on the first sync
+for (;;) {
+    let page;
+    try {
+        page = await medialit.changes({ cursor, folder: "/photos" });
+    } catch (err) {
+        if (!(err instanceof CursorExpiredError)) throw err;
+        cursor = undefined; // too old: sync again from the start
+        continue;
+    }
+    for (const change of page.changes) {
+        if (change.type === "upsert") await saveLocally(change.media);
+        else await removeLocally(change.mediaId);
+    }
+    cursor = page.cursor;
+    await storeCursor(cursor);
+    if (!page.hasMore) break;
+}
+```
+
+Returns what changed in the app since `cursor`, oldest first: files sealed or changed (`upsert`), and files deleted (`delete`). Without a cursor, it starts with every sealed file. The options are `cursor`, `limit` (1 to 1000, 100 by default) and `folder`. See [Changes feed](/docs/concepts#changes-feed).
+
 ## delete
 
 ```ts

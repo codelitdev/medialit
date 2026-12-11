@@ -15,6 +15,7 @@ import {
     ne,
     or,
     sql,
+    type AnyColumn,
     type SQL,
 } from "drizzle-orm";
 import type { MediaKind } from "../media/kind.js";
@@ -245,7 +246,7 @@ function mapApiKey(row: typeof apiKeys.$inferSelect): ApiKeyRecord {
     };
 }
 
-function mapMedia(row: typeof media.$inferSelect): MediaRecord {
+export function mapMedia(row: typeof media.$inferSelect): MediaRecord {
     return {
         id: row.id,
         _id: row.id,
@@ -864,13 +865,17 @@ function mediaKindCondition(kind: MediaKind): SQL {
    `lower(group)` so the path lookup index serves it. */
 const groupIsRoot = sql`(lower(${media.group}) is null or lower(${media.group}) in ('', '/'))`;
 
-/* Media in `folder` or below it, ignoring case. `/` is every media whose
-   group is a folder, and every media with no group. */
-function folderCondition(folder: string): SQL {
+/** Media in `folder` or below it, ignoring case. `/` is every media whose
+ * group is a folder, and every media with no group. `group` is the column
+ * holding the group: the media's, or a tombstone's. */
+export function folderCondition(
+    folder: string,
+    group: SQL | AnyColumn = media.group,
+): SQL {
     if (folder === "/") {
-        return sql`(lower(${media.group}) is null or lower(${media.group}) = '' or ${media.group} like '/%')`;
+        return sql`(lower(${group}) is null or lower(${group}) = '' or ${group} like '/%')`;
     }
-    return sql`(lower(${media.group}) = lower(${folder}) or lower(${media.group}) like lower(${`${escapeLike(folder)}/%`}))`;
+    return sql`(lower(${group}) = lower(${folder}) or lower(${group}) like lower(${`${escapeLike(folder)}/%`}))`;
 }
 
 /** The ID of the sealed media in the app at `folder` + `fileName`,

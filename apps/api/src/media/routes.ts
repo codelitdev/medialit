@@ -7,6 +7,7 @@ import {
     deleteMedia,
     sealMedia,
     getMediaCount,
+    getMediaChanges,
     getTotalSpaceOccupied,
 } from "./handlers";
 import {
@@ -193,6 +194,46 @@ router.post(
     apikey,
     requireScope(DATA_READ_SCOPE),
     getMedia,
+);
+router.post(
+    "/changes",
+    /* 
+        #swagger.tags = ['Media']
+        #swagger.summary = 'List Media Changes'
+        #swagger.description = 'What changed in the app since a cursor, for keeping a copy of its files in sync. Without a cursor, the feed starts with every sealed media. Changes come in the order they happened, and each comes once: an `upsert` carries the media as it is now, and a `delete` the path it left. Store the returned cursor and send it next time; while `hasMore` is true, ask again at once. A move to another path appears as a delete at the old path and an upsert at the new one. Deletes are kept for 30 days: an older cursor gets 410, and the client syncs again without a cursor.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.requestBody = {
+            required: false,
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/MediaChangesQuery' }
+                }
+            }
+        }
+        #swagger.responses[200] = {
+            description: 'Changes after the cursor, oldest first',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/MediaChangesResponse' }
+                }
+            }
+        }
+        #swagger.responses[400] = { description: 'Bad Request, or the cursor is not one this endpoint returned' }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[410] = {
+            description: 'The cursor is older than the retention window. Sync again from the start, without a cursor.',
+            content: {
+                "application/json": {
+                    schema: { type: 'object', properties: { error: { type: 'string', example: 'cursor_expired' }, message: { type: 'string' } } }
+                }
+            }
+        }
+        #swagger.responses[500] = { description: 'Internal Server Error' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_READ_SCOPE),
+    getMediaChanges,
 );
 router.post(
     "/seal/:mediaId",

@@ -19,7 +19,17 @@ import {
     type ReceivedUpload,
 } from "./multipart-upload";
 import { getSignatureFromReq } from "../signature/utils";
-import { getMediaSchema, sealMediaSchema, uploadMediaSchema } from "./schemas";
+import {
+    getMediaSchema,
+    mediaChangesSchema,
+    sealMediaSchema,
+    uploadMediaSchema,
+} from "./schemas";
+import {
+    CursorExpiredError,
+    InvalidCursorError,
+    getMediaChanges as listChanges,
+} from "./changes";
 import {
     InvalidPathError,
     PathTakenError,
@@ -175,6 +185,44 @@ export async function getMedia(
         });
         return res.status(200).json(result);
     } catch (err: any) {
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+}
+
+export async function getMediaChanges(req: any, res: any) {
+    const { error, value } = mediaChangesSchema.validate(req.body ?? {});
+    if (error) {
+        return res.status(400).json({ error: error.message });
+    }
+
+    try {
+        const result = await listChanges({
+            userId: req.user._id ?? req.user.id,
+            appId: req.appId,
+            cursor: value.cursor,
+            limit: value.limit,
+            folder:
+                value.folder === undefined
+                    ? undefined
+                    : normalizeFolderFilter(value.folder),
+        });
+        return res.status(200).json(result);
+    } catch (err: any) {
+        if (
+            err instanceof InvalidCursorError ||
+            err instanceof InvalidPathError
+        ) {
+            return res.status(400).json({ error: err.message });
+        }
+        // Deletes after the cursor were pruned; start again without one.
+        if (err instanceof CursorExpiredError) {
+            return res.status(410).json({
+                error: "cursor_expired",
+                message:
+                    "The cursor is too old. Sync again from the start, without a cursor.",
+            });
+        }
         logger.error({ err, ...logContext(req) }, err.message);
         return res.status(500).json({ error: err.message });
     }
