@@ -144,6 +144,68 @@ export async function queueCaptionsWebhooks(
     await queueDeliveries(db, endpoints, type, event.media, data);
 }
 
+/** What changed in a `media.updated` event: the content (a replacement
+ * upload), the path (group or name), or the caption. */
+export type MediaUpdateField = "content" | "path" | "caption";
+
+export type MediaUpdatedData = {
+    mediaId: string;
+    /** The app's public ID. */
+    appId: string;
+    changed: MediaUpdateField[];
+    /** The media as it is now. */
+    media: {
+        originalFileName: string;
+        group: string | null;
+        caption: string | null;
+        mimeType: string;
+        size: number;
+        sha256: string | null;
+    };
+};
+
+/**
+ * Runs in the transaction that replaced a media's content or changed its
+ * path or caption (issue #308). After a replacement, processing events
+ * follow as for a new upload.
+ */
+export async function queueMediaUpdatedWebhooks(
+    db: Executor,
+    event: {
+        media: {
+            mediaId: string;
+            appId: string;
+            originalFileName: string;
+            group?: string | null;
+            caption?: string | null;
+            mimeType: string;
+            size: number;
+            sha256: string | null;
+        };
+        changed: MediaUpdateField[];
+    },
+): Promise<void> {
+    if (event.changed.length === 0) return;
+    const type: WebhookEvent = "media.updated";
+    const endpoints = await subscribedEndpoints(db, event.media.appId, type);
+    if (endpoints.length === 0) return;
+    const { media } = event;
+    const data: MediaUpdatedData = {
+        mediaId: media.mediaId,
+        appId: endpoints[0].publicAppId,
+        changed: event.changed,
+        media: {
+            originalFileName: media.originalFileName,
+            group: media.group ?? null,
+            caption: media.caption ?? null,
+            mimeType: media.mimeType,
+            size: media.size,
+            sha256: media.sha256,
+        },
+    };
+    await queueDeliveries(db, endpoints, type, media, data);
+}
+
 function mediaStatusOf(status: string | null): MediaEventData["status"] {
     return status === "failed" || status === "processing" ? status : "ready";
 }
@@ -153,7 +215,7 @@ async function queueDeliveries(
     endpoints: { id: string; publicAppId: string }[],
     type: WebhookEvent,
     media: { mediaId: string; appId: string },
-    data: MediaEventData,
+    data: MediaEventData | MediaUpdatedData,
 ): Promise<void> {
     const body = eventBody(type, data);
     // One message ID per event; each endpoint's retries reuse it.

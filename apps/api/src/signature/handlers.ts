@@ -10,8 +10,12 @@ export function validatePresigningOptions(
 ): Joi.ValidationResult {
     const uploadSchema = Joi.object({
         group: Joi.string().optional(),
+        replaces: Joi.string().trim().min(1).max(64).optional(),
     });
-    return uploadSchema.validate({ group: body?.group });
+    return uploadSchema.validate({
+        group: body?.group,
+        replaces: body?.replaces,
+    });
 }
 
 export async function getSignature(
@@ -30,6 +34,7 @@ export async function getSignature(
             appId: req.appId,
             apiKeyId: req.apiKeyId,
             group: req.body.group,
+            replacesMediaId: req.body.replaces,
         });
         return res.status(200).json({ signature });
     } catch (err: any) {

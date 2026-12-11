@@ -115,6 +115,12 @@ services:
       - ENABLE_TRUST_PROXY=${ENABLE_TRUST_PROXY}
       - TRUST_PROXY=${TRUST_PROXY}
       - CDN_MAX_AGE=${CDN_MAX_AGE}
+      # Seconds browsers and CDNs may cache a file (default 300). A replaced
+      # file keeps its URL, so its new content shows within this time.
+      - MEDIA_CACHE_MAX_AGE=${MEDIA_CACHE_MAX_AGE:-}
+      # With CloudFront in front of the buckets, its distribution ID: a
+      # replaced file is then cleared from CloudFront at once.
+      - CLOUDFRONT_DISTRIBUTION_ID=${CLOUDFRONT_DISTRIBUTION_ID:-}
       # true lets webhooks reach private and internal addresses, for
       # receivers on your own network. See the self-hosting docs.
       - WEBHOOK_ALLOW_PRIVATE_NETWORKS=${WEBHOOK_ALLOW_PRIVATE_NETWORKS:-false}

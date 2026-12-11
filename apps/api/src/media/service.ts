@@ -24,6 +24,7 @@ import { getDb, listDerivativesByMediaId, listMediaRecordsByIds } from "@/db";
 import type { ProcessingStatus } from "../db/schema";
 import { deleteMediaFolders, derivativesResponse } from "./derivatives";
 import { sealStoredMedia } from "./seal";
+import { resolveReplacement } from "./replace";
 import {
     abandonUpload,
     finalizeStoredUpload,
@@ -55,6 +56,9 @@ interface UploadProps {
     signature?: string;
     /** Keep the file at a unique path: group is its folder. */
     uniquePath?: boolean;
+    /** A replacement upload (issue #308): the media whose content it
+     * replaces at seal. Checked before the file is stored. */
+    replaces?: string;
 }
 
 /* Stores a file held in memory and finishes it like any other upload. */
@@ -69,7 +73,16 @@ async function upload({
     group,
     signature,
     uniquePath,
+    replaces,
 }: UploadProps): Promise<string> {
+    const replaced = replaces
+        ? await resolveReplacement({
+              userId,
+              appId,
+              mediaId: replaces,
+              originalFileName: fileName,
+          })
+        : undefined;
     const target = newUploadTarget(fileName);
     await startUpload(target, {
         userId,
@@ -102,6 +115,12 @@ async function upload({
         signature,
         hash: { sha256: sha256Of(body), bytes: body.length },
         uniquePath,
+        replaces: replaced
+            ? {
+                  mediaId: replaced.mediaId,
+                  accessControl: replaced.accessControl,
+              }
+            : undefined,
     });
 }
 
@@ -418,7 +437,9 @@ async function deleteMediaMany({
 
 /* Seals temp media (pipelines-phase-0.md, D5): converts it to WebP when the
    app asks for it, publishes it, and returns the sealed media. Already sealed
-   media is returned unchanged, and its `processing` is ignored. */
+   media is returned unchanged, and its `processing` is ignored. Sealing a
+   replacement upload (issue #308) replaces the content of the media it names
+   and returns that media. */
 async function sealMedia({
     userId,
     appId,
@@ -432,8 +453,14 @@ async function sealMedia({
      * (pipelines-phase-2.md, D9). */
     processing?: ProcessingOverride;
 }): Promise<MediaResponse> {
-    await sealStoredMedia({ userId, appId, mediaId, processing });
-    const sealed = await getMedia({ userId, appId, mediaId });
+    // A replacement upload answers with the media it replaced.
+    const sealedId = await sealStoredMedia({
+        userId,
+        appId,
+        mediaId,
+        processing,
+    });
+    const sealed = await getMedia({ userId, appId, mediaId: sealedId });
     if (!sealed) {
         throw new Error("Media not found");
     }

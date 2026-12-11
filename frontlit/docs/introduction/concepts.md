@@ -64,6 +64,18 @@ Upload with **`uniquePath`** to keep a file at a path that no other file in the 
 - Files without a group are at the root. A file uploaded with no group as `beach.jpg` holds the path `/beach.jpg`. A group that doesn't start with `/`, such as `avatars`, is a label, not a folder, so its files hold no path.
 - To list a folder, filter by `folder`, for example `/photos`. It includes the folders below, such as `/photos/2026`, ignores case and, unlike `group`, doesn't match `/photos-old`. `folder: "/"` lists every file at the root or in a folder, including files with no group.
 
+## Update files in place
+
+A sealed file can be moved, renamed, re-captioned or given new content without a new `mediaId`, so links and stored IDs keep working.
+
+- To **replace the content**, upload the new file with `replaces` set to the file's `mediaId`: a form field on `POST /media/create`, metadata on a [resumable upload](#resumable-uploads), `medialit.replace()` in the Node SDK, the `replaces` option of `@medialit/uploader`, the `replaces` input of the MCP `upload_media` tool, or `medialit upload <file> --replace <id>` in the CLI. The upload is temporary like any other. Sealing it gives the file the new content and returns the file. If the replacement is never sealed, the file keeps its old content.
+- The file keeps its `mediaId`, URLs, path, caption and access. A replacement's own `access`, `group`, `caption` and `uniquePath` are ignored. The new file must have the same extension as the file it replaces, otherwise the upload fails with `400`.
+- Sealing a replacement makes a new thumbnail, runs [processing](#image-processing) for the new content and removes the old derivatives, such as video renditions and captions. While the file is still processing, or while another replacement of it is being sealed, a replacement can't be sealed: it fails with `409` and stays temporary, so seal it again once that is done.
+- Files are served with `Cache-Control: max-age=300`, so browsers and CDNs show the new content within five minutes. A self-hosted server with CloudFront can clear the CDN's copy at once; see [Self-hosting](/docs/self-hosting#add-cloudfront-cdn).
+- To **move, rename or re-caption** a file, send `PATCH /media/{mediaId}` with `group`, `name` or `caption`. In the Node SDK, call `medialit.update()`; over MCP, `update_media`; in the CLI, `medialit update`. A file with a [unique path](#unique-paths) keeps it unique: a move to a path another file has fails with `409`. A new name must keep the extension.
+- An [upload signature](#upload-signatures) can replace a file only if it was created with `replaces` set to that file's `mediaId`. It can then replace only that file.
+- The [changes feed](#changes-feed) reports a replaced file as an `upsert` with its new `sha256`, and a moved file as a `delete` at the old path followed by an `upsert`. Endpoints that subscribe to the `media.updated` [webhook](/docs/webhooks#events) hear about both.
+
 ## Upload signatures
 
 Browsers must never see your API key. Instead, your server asks MediaLit for an upload signature and passes it to the browser, and the browser uploads directly to MediaLit with it. The file does not pass through your server.
@@ -218,6 +230,7 @@ To keep a copy of an app's files in sync, for example in a desktop or mobile app
 - A file moved to another path comes as a `delete` at the old path, then an `upsert` at the new one.
 - Pass `folder`, such as `/photos`, to follow only that folder and the folders below it. It matches like the [folder filter](#unique-paths). Temporary uploads aren't in the feed until they are sealed.
 - MediaLit keeps deletes for 30 days. A cursor older than that gets `410 Gone` with `cursor_expired`, and the Node SDK throws `CursorExpiredError`. Sync again from the start, without a cursor, and compare with your local copy.
+- A replaced file comes as an `upsert` with its new size and `sha256`; see [Update files in place](#update-files-in-place).
 - Processing, captions and other derivatives don't add changes. A file's `thumbnail` does, as does a new `sha256` when MediaLit hashes an older file.
 
 ## Limits

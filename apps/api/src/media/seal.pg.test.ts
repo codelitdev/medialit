@@ -1635,3 +1635,292 @@ describe("seal", { skip }, () => {
         }
     });
 });
+
+describe("replace (issue #308)", { skip }, () => {
+    async function replace(
+        mediaId: string,
+        body: Buffer,
+        fileName = "image.png",
+    ) {
+        const uploadId = await mediaService.upload({
+            userId,
+            appId,
+            body,
+            fileName,
+            mimeType: "image/png",
+            // Ignored: a replacement keeps the replaced media's access.
+            access: "private",
+            caption: "ignored",
+            replaces: mediaId,
+        });
+        return uploadId;
+    }
+
+    test("a public WebP file keeps its ID and URL and gets the new content", async () => {
+        const original = await sealIt((await upload(png())).mediaId);
+        const firstWebp = await bytes(original.mediaId, "public", "main.webp");
+        const firstThumb = await bytes(
+            original.mediaId,
+            "public",
+            "thumb.webp",
+        );
+
+        const next = png(320, 200);
+        const uploadId = await replace(original.mediaId, next);
+        const sealed = await sealIt(uploadId);
+
+        assert.equal(sealed.mediaId, original.mediaId);
+        assert.equal(sealed.file, original.file);
+        assert.equal(sealed.access, "public");
+        const webp = await bytes(original.mediaId, "public", "main.webp");
+        assert.ok(isWebp(webp));
+        assert.notDeepEqual(webp, firstWebp);
+        assert.equal(sealed.size, webp.length);
+        assert.equal(sealed.sha256, sha256(webp));
+        assert.notDeepEqual(
+            await bytes(original.mediaId, "public", "thumb.webp"),
+            firstThumb,
+        );
+        assert.deepEqual(await files(original.mediaId, "public"), [
+            "main.webp",
+            "thumb.webp",
+        ]);
+        // Short caching, so the new content shows soon at the same URL.
+        const head = await s3.headObject({
+            Key: generateKey({
+                mediaId: original.mediaId,
+                path: "p",
+                filename: "main.webp",
+            }),
+            Bucket: process.env.CLOUD_PUBLIC_BUCKET_NAME,
+        });
+        assert.equal(head.CacheControl, "max-age=300");
+        assert.equal(head.ContentType, "image/webp");
+
+        // The upload's own files are gone; its row answers a retry.
+        assert.deepEqual(await files(uploadId, "private"), []);
+        assert.deepEqual(await files(uploadId, "public"), []);
+        assert.equal((await sealIt(uploadId)).mediaId, original.mediaId);
+    });
+
+    test("a private file gets the new bytes exactly", async () => {
+        await settings({ useWebP: false });
+        const original = await sealIt(
+            (await upload(png(), { access: "private" })).mediaId,
+        );
+        const next = png(300, 300);
+        const sealed = await sealIt(await replace(original.mediaId, next));
+
+        assert.equal(sealed.mediaId, original.mediaId);
+        assert.equal(sealed.access, "private");
+        assert.deepEqual(
+            await bytes(original.mediaId, "private", "main.png"),
+            next,
+        );
+        assert.equal(sealed.size, next.length);
+        assert.equal(sealed.sha256, sha256(next));
+        assert.deepEqual(await files(original.mediaId, "private"), [
+            "main.png",
+        ]);
+    });
+
+    test("old derivatives go; a busy or missing media is refused", async () => {
+        await settings({ useWebP: false });
+        const original = await sealIt(
+            (await upload(png(), { access: "private" })).mediaId,
+        );
+        const record = await row(original.mediaId);
+        assert.ok(record);
+        // An old derivative and its file.
+        await s3.putObject({
+            Key: generateKey({
+                mediaId: original.mediaId,
+                path: "i",
+                filename: "poster.webp",
+            }),
+            Body: Buffer.from("old poster"),
+            ContentType: "image/webp",
+        });
+        await db.upsertDerivative(pgTest.db, {
+            mediaRowId: record.id,
+            name: "poster",
+            status: "processing",
+        });
+
+        const uploadId = await replace(original.mediaId, png());
+        await assert.rejects(sealIt(uploadId), /still processing/);
+        // Nothing reached the media's keys.
+        assert.equal(
+            (await bytes(original.mediaId, "private", "main.png")).length,
+            original.size,
+        );
+
+        await db.upsertDerivative(pgTest.db, {
+            mediaRowId: record.id,
+            name: "poster",
+            status: "ready",
+            key: "poster.webp",
+            size: 10,
+        });
+        await sealIt(uploadId);
+        assert.deepEqual(await files(original.mediaId, "private"), [
+            "main.png",
+        ]);
+        assert.deepEqual(
+            (await db.listDerivatives(pgTest.db, record.id)).map((d) => d.name),
+            // The poster is gone; the new content's thumbnail is in.
+            ["thumbnail"],
+        );
+
+        await assert.rejects(
+            replace(original.mediaId, png(), "image.jpg"),
+            /same extension/,
+        );
+        await mediaService.deleteMedia({
+            userId,
+            appId,
+            mediaId: original.mediaId,
+        });
+        await assert.rejects(replace(original.mediaId, png()), /not found/);
+    });
+
+    test("two replacements of one media take turns writing to its files", async () => {
+        await settings({ useWebP: false });
+        const original = await sealIt(
+            (await upload(png(), { access: "private" })).mediaId,
+        );
+        const first = png(310, 200);
+        const second = png(320, 200);
+        const firstId = await replace(original.mediaId, first);
+        const secondId = await replace(original.mediaId, second);
+
+        let release!: () => void;
+        const stalled = new Promise<void>((resolve) => (release = resolve));
+        let firstToken: string | undefined;
+        seal.sealHooks.beforeSharedWrite = async (token) => {
+            if (!firstToken) firstToken = token;
+            if (token === firstToken) await stalled;
+        };
+        const sealingFirst = sealIt(firstId);
+        await waitFor(async () => Boolean(firstToken));
+
+        // The first holds the media; the second can't write to its files.
+        await assert.rejects(sealIt(secondId), /being replaced/);
+        assert.equal(
+            (await bytes(original.mediaId, "private", "main.png")).length,
+            original.size,
+        );
+        release();
+        const sealedFirst = await sealingFirst;
+        assert.equal(sealedFirst.mediaId, original.mediaId);
+        assert.deepEqual(
+            await bytes(original.mediaId, "private", "main.png"),
+            first,
+        );
+        assert.equal(sealedFirst.sha256, sha256(first));
+
+        // Once the first committed, the second seals and its bytes match
+        // what the media records.
+        const sealedSecond = await sealIt(secondId);
+        assert.deepEqual(
+            await bytes(original.mediaId, "private", "main.png"),
+            second,
+        );
+        assert.equal(sealedSecond.size, second.length);
+        assert.equal(sealedSecond.sha256, sha256(second));
+        const [target] = await pgTest.db
+            .select()
+            .from(schema.media)
+            .where(sql`media_id = ${original.mediaId}`);
+        assert.equal(target.sealClaim, null);
+        assert.equal(target.sealingUntil, null);
+        assert.equal(target.contentVersion, 2);
+    });
+
+    test("a replacement that lost the media to another stops before writing", async () => {
+        await settings({ useWebP: false });
+        process.env.SEAL_CLAIM_MS = "60000";
+        const original = await sealIt(
+            (await upload(png(), { access: "private" })).mediaId,
+        );
+        const stale = png(330, 200);
+        const winner = png(340, 200);
+        const staleId = await replace(original.mediaId, stale);
+        const winnerId = await replace(original.mediaId, winner);
+
+        let release!: () => void;
+        const stalled = new Promise<void>((resolve) => (release = resolve));
+        let staleToken: string | undefined;
+        seal.sealHooks.beforeSharedWrite = async (token) => {
+            if (!staleToken) staleToken = token;
+            if (token === staleToken) await stalled;
+        };
+        const sealingStale = sealIt(staleId);
+        await waitFor(async () => Boolean(staleToken));
+        // The stale seal's claim on the media expires; another takes it.
+        await pgTest.db.execute(
+            sql`update media set sealing_until = now() - interval '1 second' where media_id = ${original.mediaId}`,
+        );
+        const sealedWinner = await sealIt(winnerId);
+        release();
+        await assert.rejects(sealingStale, /being replaced/);
+
+        assert.deepEqual(
+            await bytes(original.mediaId, "private", "main.png"),
+            winner,
+        );
+        const now = await row(original.mediaId);
+        assert.equal(now?.size, winner.length);
+        assert.equal(now?.sha256, sha256(winner));
+        assert.equal(sealedWinner.sha256, sha256(winner));
+        // The stale upload's claim was given up, so it can seal right away.
+        await sealIt(staleId);
+        assert.deepEqual(
+            await bytes(original.mediaId, "private", "main.png"),
+            stale,
+        );
+        assert.equal((await row(original.mediaId))?.sha256, sha256(stale));
+    });
+
+    test("a hash of the old content isn't stored after a replacement", async () => {
+        await settings({ useWebP: false });
+        const old = png();
+        const original = await sealIt(
+            (await upload(old, { access: "private" })).mediaId,
+        );
+        const record = await row(original.mediaId);
+        assert.ok(record);
+        await pgTest.db.execute(
+            sql`update media set sha256 = null where media_id = ${original.mediaId}`,
+        );
+        // A hash job read the old content before the replacement.
+        const read = await db.getMediaRowForHashing(record.id);
+        assert.ok(read);
+
+        // The replacement arrives without a hash of its own, under the
+        // same name and type.
+        const next = png(350, 200);
+        const uploadId = await replace(original.mediaId, next);
+        await pgTest.db.execute(
+            sql`update media set sha256 = null where media_id = ${uploadId}`,
+        );
+        await sealIt(uploadId);
+        assert.equal((await row(original.mediaId))?.sha256, null);
+
+        assert.equal(
+            await db.setMissingMediaSha256({
+                mediaRowId: record.id,
+                fileName: read.fileName,
+                mimeType: read.mimeType,
+                contentVersion: read.contentVersion,
+                sha256: sha256(old),
+            }),
+            false,
+        );
+        assert.equal((await row(original.mediaId))?.sha256, null);
+        // The hash the replacement queued reads the new content.
+        const { hashStoredMedia } = await import("./content-hash.js");
+        assert.equal((await hashStoredMedia(record.id)).sha256, sha256(next));
+        assert.equal((await row(original.mediaId))?.sha256, sha256(next));
+    });
+});

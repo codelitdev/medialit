@@ -13,6 +13,20 @@ router.post(
         #swagger.summary = 'Create Upload Signature'
         #swagger.description = 'Generate a signature for secure client-side uploads.'
         #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.requestBody = {
+            required: false,
+            content: {
+                "application/json": {
+                    schema: {
+                        type: "object",
+                        properties: {
+                            group: { type: "string", description: "The group of files uploaded with the signature. It wins over the group the upload sends." },
+                            replaces: { type: "string", description: "The mediaId of a file the signature may replace. The upload must send replaces with this ID. A signature without it cannot replace files." }
+                        }
+                    }
+                }
+            }
+        }
         #swagger.responses[200] = {
             description: 'Signature generated successfully',
             content: {

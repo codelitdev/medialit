@@ -701,6 +701,295 @@ export async function runIntegrationTests(
         log("PASS changes: a bad cursor is refused (400)");
     }
 
+    /** A form-data upload of `body` that replaces `replaces`, expecting
+     * `status`. `headers` default to the API key. */
+    async function formReplace(
+        replaces: string,
+        body: Buffer,
+        fileName: string,
+        status: number,
+        headers: Record<string, string> = { "x-medialit-apikey": apiKey! },
+    ): Promise<JsonObject> {
+        const form = new FormData();
+        form.set("replaces", replaces);
+        // Ignored: a replacement keeps the file's path, caption and access.
+        form.set("group", `/${group}/Elsewhere`);
+        form.set("caption", "ignored");
+        form.set(
+            "file",
+            new Blob([Uint8Array.from(body)], { type: "image/png" }),
+            fileName,
+        );
+        const response = await request(
+            url("media/create"),
+            { method: "POST", headers, body: form },
+            status,
+        );
+        const result = object(await response.json());
+        return status === 200 ? track(result) : result;
+    }
+
+    /** A whole tus upload of `body` that replaces `replaces`. Returns the
+     * media, or the error text when create answers `status`. */
+    async function tusReplace(
+        replaces: string,
+        body: Buffer,
+        fileName: string,
+        status = 201,
+    ): Promise<JsonObject | string> {
+        const metadata = { fileName, mimeType: "image/png", replaces };
+        const created = await request(
+            url("media/create/resumable"),
+            {
+                method: "POST",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "Tus-Resumable": "1.0.0",
+                    "Upload-Length": String(body.length),
+                    "Upload-Metadata": Object.entries(metadata)
+                        .map(
+                            ([key, value]) =>
+                                `${key} ${Buffer.from(value).toString("base64")}`,
+                        )
+                        .join(","),
+                },
+            },
+            status,
+        );
+        if (status !== 201) return await created.text();
+        const location = text(created.headers.get("location"), "tus Location");
+        const finished = await request(
+            new URL(location, url("media/create/resumable")),
+            {
+                method: "PATCH",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "Tus-Resumable": "1.0.0",
+                    "content-type": "application/offset+octet-stream",
+                    "Upload-Offset": "0",
+                },
+                body: Uint8Array.from(body),
+            },
+            204,
+        );
+        return track(JSON.parse(text(finished.headers.get("media"), "media")));
+    }
+
+    async function assertShortCache(
+        fileUrl: unknown,
+        label: string,
+    ): Promise<void> {
+        const response = await fetch(text(fileUrl, "file URL"), {
+            signal: AbortSignal.timeout(30_000),
+        });
+        await response.arrayBuffer();
+        assert.equal(response.status, 200);
+        assert.match(
+            response.headers.get("cache-control") ?? "",
+            /max-age=\d+/,
+            `${label} has no Cache-Control`,
+        );
+    }
+
+    /** A file URL without its query: private URLs are signed afresh on
+     * every request. */
+    function urlPath(value: unknown): string {
+        const parsed = new URL(text(value, "file URL"));
+        return `${parsed.origin}${parsed.pathname}`;
+    }
+
+    /** Updating media in place (issue #308): a replacement upload keeps the
+     * file's ID, URL and path; PATCH moves, renames and re-captions it. */
+    async function checkReplace(): Promise<void> {
+        const folder = `/${group}/Replace`;
+        const storageBefore = (await stats()).storage;
+        const original = await sealRunMedia(
+            await formUploadAt(folder, "Photo.png", 200),
+        );
+        const mediaId = text(original.mediaId, "mediaId");
+        const start = await drainChanges(folder);
+        // The file keeps its URL when replaced, so even a new upload must
+        // be stored with a short Cache-Control, or a CDN could keep the old
+        // content for its default TTL.
+        await assertShortCache(original.file, "a form-data upload");
+
+        // Form-data: the upload is temporary until sealed, and sealing it
+        // returns the replaced file with the new content.
+        const second = generatePng(80, 40);
+        const upload = await formReplace(mediaId, second, "new.png", 200);
+        assert.notEqual(upload.mediaId, mediaId);
+        assert.equal(upload.uniquePath, false);
+        await checkProcessing(upload, "temp");
+        const replaced = await sealRunMedia(upload);
+        assert.equal(replaced.mediaId, mediaId);
+        assert.equal(
+            urlPath(replaced.file),
+            urlPath(original.file),
+            "the URL stays",
+        );
+        assert.equal(replaced.group, folder);
+        assert.equal(replaced.originalFileName, "Photo.png");
+        assert.equal(replaced.access, original.access);
+        assert.equal(replaced.caption, original.caption);
+        assert.notEqual(replaced.sha256, original.sha256);
+        if (replaced.mimeType === "image/png") {
+            assert.equal(replaced.size, second.length);
+            assert.equal(replaced.sha256, sha256(second));
+        }
+        assert.ok(text(replaced.thumbnail, "thumbnail"));
+        // Sealing it again answers with the same file.
+        assert.equal((await sealRunMedia(upload)).mediaId, mediaId);
+        await deleteRunMedia(text(upload.mediaId, "mediaId"));
+        log("PASS replace: form-data keeps the ID, URL and path");
+
+        // tus, then one download: the newest content, byte for byte.
+        const third = generatePng(96, 48);
+        const tusUpload = object(await tusReplace(mediaId, third, "x.png"));
+        await assertShortCache(tusUpload.file, "a tus upload");
+        const final = await sealRunMedia(tusUpload);
+        assert.equal(final.mediaId, mediaId);
+        await deleteRunMedia(text(tusUpload.mediaId, "mediaId"));
+        const response = await fetch(text(final.file, "file URL"), {
+            signal: AbortSignal.timeout(30_000),
+        });
+        assert.equal(response.status, 200);
+        const bytes = Buffer.from(await response.arrayBuffer());
+        assert.equal(final.sha256, sha256(bytes));
+        assert.equal(final.size, bytes.length);
+        if (final.mimeType === "image/png") assert.deepEqual(bytes, third);
+        else assert(isWebp(bytes), "Downloaded file is not WebP");
+        const thumb = await fetch(text(final.thumbnail, "thumbnail"), {
+            signal: AbortSignal.timeout(30_000),
+        });
+        assert.equal(thumb.status, 200, "thumbnail download failed");
+        // A replaced file counts once, at its new size.
+        assert.equal(
+            (await stats()).storage,
+            storageBefore + integer(final.size, "size"),
+        );
+        log("PASS replace: tus, then the file downloads with the new bytes");
+
+        // The feed has the file once, with its newest content.
+        const replacedChanges = await drainChanges(folder, start.cursor);
+        assert.deepEqual(replacedChanges.changes.map(describeChange), [
+            "upsert Photo.png",
+        ]);
+        assert.equal(
+            object(replacedChanges.changes[0]!.media).sha256,
+            final.sha256,
+        );
+        log("PASS replace: the changes feed shows the new content");
+
+        // Refused before anything is kept.
+        const mismatch = await formReplace(mediaId, third, "x.jpg", 400);
+        assert.match(text(mismatch.error, "error"), /same extension/);
+        assert.match(
+            String(await tusReplace("missing-media", third, "x.png", 404)),
+            /not found/,
+        );
+        const unsigned = text(
+            object(await api("media/signature/create", {})).signature,
+            "signature",
+        );
+        await formReplace(mediaId, third, "x.png", 403, {
+            "x-medialit-signature": unsigned,
+        });
+        const signed = text(
+            object(await api("media/signature/create", { replaces: mediaId }))
+                .signature,
+            "signature",
+        );
+        const signedUpload = await formReplace(mediaId, second, "x.png", 200, {
+            "x-medialit-signature": signed,
+        });
+        assert.equal((await sealRunMedia(signedUpload)).mediaId, mediaId);
+        await deleteRunMedia(text(signedUpload.mediaId, "mediaId"));
+        log(
+            "PASS replace: another extension, a missing file and an unscoped signature are refused",
+        );
+
+        // PATCH: move and rename, keep it unique, and re-caption.
+        const other = await sealRunMedia(
+            await formUploadAt(`${folder}/Moved`, "Other.png", 200),
+        );
+        const taken = await request(
+            url(`media/${encodeURIComponent(mediaId)}`),
+            {
+                method: "PATCH",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({
+                    group: `${folder}/moved`,
+                    name: "other.PNG",
+                }),
+            },
+            409,
+        );
+        assert.match(
+            text(object(await taken.json()).error, "error"),
+            /already exists at path/,
+        );
+        const moved = object(
+            await api(
+                `media/${encodeURIComponent(mediaId)}`,
+                {
+                    group: `${folder}//Moved/`,
+                    name: "Renamed.png",
+                    caption: "Moved here",
+                },
+                "PATCH",
+            ),
+        );
+        assert.equal(moved.mediaId, mediaId);
+        assert.equal(moved.group, `${folder}/Moved`);
+        assert.equal(moved.originalFileName, "Renamed.png");
+        assert.equal(moved.caption, "Moved here");
+        assert.equal(
+            urlPath(moved.file),
+            urlPath(original.file),
+            "the URL stays",
+        );
+        await request(
+            url(`media/${encodeURIComponent(mediaId)}`),
+            {
+                method: "PATCH",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ name: "Renamed.jpg" }),
+            },
+            400,
+        );
+        await request(
+            url("media/missing-media"),
+            {
+                method: "PATCH",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ caption: "x" }),
+            },
+            404,
+        );
+        const afterMove = await drainChanges(folder, replacedChanges.cursor);
+        assert.deepEqual(afterMove.changes.map(describeChange), [
+            "upsert Other.png",
+            "delete Photo.png",
+            "upsert Renamed.png",
+        ]);
+        log(
+            "PASS update: move, rename and caption keep the URL; a taken path is refused (409)",
+        );
+
+        await deleteRunMedia(mediaId);
+        await deleteRunMedia(text(other.mediaId, "mediaId"));
+        assert.equal((await stats()).storage, storageBefore);
+    }
+
     /** The /settings/webhooks routes. A 400 means the URL was refused. */
     function webhookClient(): WebhookClient {
         async function call(action: string, body: JsonObject) {
@@ -875,6 +1164,7 @@ export async function runIntegrationTests(
 
         await checkPaths();
         await checkChanges();
+        await checkReplace();
 
         await checkWebhooks(webhookClient(), group, log);
     } catch (error) {

@@ -18,6 +18,12 @@ export const signatureTools = (): MedialitMcpTool[] => [
                 .describe(
                     "Optional group label to associate with the uploaded file",
                 ),
+            replaces: z
+                .string()
+                .optional()
+                .describe(
+                    "The mediaId of a file this signature may replace. The upload must then send replaces with this ID; without it, the signature can't replace files",
+                ),
         }),
         outputSchema: signatureSchema,
         annotations: { idempotentHint: true },
@@ -27,6 +33,7 @@ export const signatureTools = (): MedialitMcpTool[] => [
                 appId: context.appId,
                 apiKeyId: context.apiKeyId,
                 group: args.group,
+                replacesMediaId: args.replaces,
             });
             return { signature };
         },

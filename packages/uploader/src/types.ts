@@ -60,6 +60,11 @@ export interface UploadFileOptions extends SignatureOptions {
      * such as `/photos/2026`, and the file name its name. An upload to a
      * path a sealed file already has fails with a 409. */
     uniquePath?: boolean;
+    /** The ID of a sealed file whose content this upload replaces when it is
+     * sealed. The signature must be created with `replaces` set to the same
+     * ID. The file keeps its ID, URLs, path, caption and access, and the new
+     * file must have the same extension. */
+    replaces?: string;
     /** Required for a `Blob` that is not a `File`, and for a Node.js stream. */
     fileName?: string;
     /** Defaults to the `Blob`'s type. */

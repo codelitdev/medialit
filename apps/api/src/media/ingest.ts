@@ -157,6 +157,10 @@ export interface StoredUpload extends UploadTarget {
     /** Keep this file at a unique path: `group` is its folder and
      * `originalFileName` its name (`uniqueLocation`). */
     uniquePath?: boolean;
+    /** A replacement upload (issue #308): the sealed media whose content it
+     * replaces at seal, from `resolveReplacement`. The upload takes its
+     * access; its path and caption stay with that media. */
+    replaces?: { mediaId: string; accessControl: "public" | "private" };
 }
 
 /**
@@ -215,9 +219,10 @@ export async function finalizeStoredUpload(
         }
         // Refuse a taken path before any more work. Seal checks again: until
         // then another upload can still take it.
-        const location = upload.uniquePath
-            ? uniqueLocation(upload.group, upload.originalFileName)
-            : undefined;
+        const location =
+            upload.uniquePath && !upload.replaces
+                ? uniqueLocation(upload.group, upload.originalFileName)
+                : undefined;
         if (
             location &&
             (await findSealedMediaIdAtPath({
@@ -295,12 +300,19 @@ export async function finalizeStoredUpload(
             originalFileName: location?.fileName,
             thumbnailGenerated,
             thumbnailSize,
-            accessControl:
-                upload.access === Constants.AccessControl.PUBLIC
-                    ? Constants.AccessControl.PUBLIC
-                    : Constants.AccessControl.PRIVATE,
-            group: location?.folder ?? upload.group,
-            caption: upload.caption,
+            ...(upload.replaces
+                ? {
+                      accessControl: upload.replaces.accessControl,
+                      replacesMediaId: upload.replaces.mediaId,
+                  }
+                : {
+                      accessControl:
+                          upload.access === Constants.AccessControl.PUBLIC
+                              ? Constants.AccessControl.PUBLIC
+                              : Constants.AccessControl.PRIVATE,
+                      group: location?.folder ?? upload.group,
+                      caption: upload.caption,
+                  }),
         });
         if (!completed) {
             throw new Error("The upload expired before it finished");

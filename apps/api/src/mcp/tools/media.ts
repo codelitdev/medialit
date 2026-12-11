@@ -8,7 +8,13 @@ import type { MedialitMcpTool } from "../context";
 import { medialitTool } from "../tool";
 import { notFound, toolError } from "./errors";
 import { SEAL_IN_PROGRESS } from "../../media/seal";
-import { normalizeFolderFilter, PathTakenError } from "../../media/media-path";
+import {
+    InvalidPathError,
+    normalizeFolderFilter,
+    PathTakenError,
+} from "../../media/media-path";
+import { MediaBusyError, ReplaceTargetGoneError } from "../../media/replace";
+import { MediaNotFoundError, updateMedia } from "../../media/update";
 import {
     mediaListSchema,
     mediaSchema,
@@ -207,8 +213,92 @@ export const mediaTools = (): MedialitMcpTool[] => [
                         message: SEAL_IN_PROGRESS,
                     });
                 }
+                if (error instanceof ReplaceTargetGoneError) {
+                    return toolError("not_found", {
+                        reason: "replace_target_gone",
+                        message: error.message,
+                    });
+                }
+                if (error instanceof MediaBusyError) {
+                    return toolError("conflict", {
+                        reason: "media_busy",
+                        message: error.message,
+                    });
+                }
                 throw error;
             }
+        },
+    }),
+
+    medialitTool({
+        name: "update_media",
+        title: "Update media",
+        risk: "write",
+        description:
+            "Moves, renames or re-captions a sealed media item. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path, so a move to a path another file has fails with conflict. The new name must keep the file's extension.",
+        inputSchema: z.object({
+            mediaId: z.string().describe("ID of the media item to update"),
+            group: z
+                .string()
+                .nullable()
+                .optional()
+                .describe(
+                    "The new group. For a file with a unique path, its folder, such as /photos/2026; empty or null moves it to /",
+                ),
+            name: z
+                .string()
+                .min(1)
+                .optional()
+                .describe("The new file name, with the same extension"),
+            caption: z
+                .string()
+                .nullable()
+                .optional()
+                .describe("The new caption; empty or null clears it"),
+        }),
+        outputSchema: mediaSchema,
+        annotations: { idempotentHint: true },
+        async handler({ context, args }) {
+            const { mediaId, ...update } = args;
+            if (
+                update.group === undefined &&
+                update.name === undefined &&
+                update.caption === undefined
+            ) {
+                return toolError("validation_failed", {
+                    reason: "nothing_to_update",
+                    message: "Send group, name or caption",
+                });
+            }
+            try {
+                await updateMedia({
+                    userId: context.userId,
+                    appId: context.appId,
+                    mediaId,
+                    update,
+                });
+            } catch (error) {
+                if (error instanceof MediaNotFoundError) return notFound();
+                if (error instanceof InvalidPathError) {
+                    return toolError("validation_failed", {
+                        reason: "invalid_path",
+                        message: error.message,
+                    });
+                }
+                if (error instanceof PathTakenError) {
+                    return toolError("conflict", {
+                        reason: "path_taken",
+                        message: error.message,
+                    });
+                }
+                throw error;
+            }
+            const media = await mediaService.getMediaDetails({
+                userId: context.userId,
+                appId: context.appId,
+                mediaId,
+            });
+            return media ?? notFound();
         },
     }),
 ];

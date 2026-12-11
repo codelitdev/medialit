@@ -1,5 +1,5 @@
-import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
+import { parseCliArgs } from "./args";
 import * as commands from "./commands";
 
 const HELP = `Usage: medialit <command> [options]
@@ -12,6 +12,7 @@ Commands:
   ls                      List sealed files, newest first
   get <id>                Print a file's URL (a fresh one for private files)
   seal <id>               Keep a temporary upload
+  update <id>             Move, rename or re-caption a file; its URL stays
   rm <id>                 Delete a file
   webhooks ls             List webhook endpoints
   webhooks create <url>   Add an endpoint and print its signing secret
@@ -30,20 +31,27 @@ Options:
   --json                Print JSON
   --public              upload: make files public. ls: only public files
   --private             ls: only private files
-  --caption <text>      upload: caption for the files
-  --group <name>        upload: put files in a group. ls: only that group
+  --caption <text>      upload, update: caption for the files
+  --group <name>        upload: put files in a group. ls: only that group.
+                        update: the file's new group
   --path <path>         upload: one file's unique path, such as
                         /photos/beach.jpg (group /photos, name beach.jpg).
-                        Fails if a file is already there (ignoring case)
+                        Fails if a file is already there (ignoring case).
+                        update: move the file there
   --dir <folder>        upload: put each file at <folder>/<file name>, as
-                        a unique path. ls: files in that folder and below
+                        a unique path. ls: files in that folder and below.
+                        update: move the file to that folder
   --temp                upload: don't seal, so unused files are deleted
+  --replace <id>        upload: replace that file's content with the one
+                        file given (same extension). It keeps its ID, URL,
+                        path, caption and access
+  --name <name>         update: the file's new name, same extension
   --page <n>, --limit <n>   ls: page through files
   --no-browser          login: print the URL instead of opening it
   --url <url>           webhooks update: new receiving URL
   --events <list>       webhooks create/update: comma-separated events,
-                        media.processing.ready, media.processing.failed and
-                        media.captions.ready
+                        media.processing.ready, media.processing.failed,
+                        media.captions.ready and media.updated
                         (default: the two processing events)
   --enable, --disable   webhooks create/update: turn sending on or off
   --video-streaming <off|hls|mp4>
@@ -66,35 +74,7 @@ Environment:
 `;
 
 async function main(argv: string[]): Promise<void> {
-    const { values, positionals } = parseArgs({
-        args: argv,
-        allowPositionals: true,
-        options: {
-            endpoint: { type: "string" },
-            json: { type: "boolean" },
-            public: { type: "boolean" },
-            private: { type: "boolean" },
-            caption: { type: "string" },
-            group: { type: "string" },
-            path: { type: "string" },
-            dir: { type: "string" },
-            temp: { type: "boolean" },
-            page: { type: "string" },
-            limit: { type: "string" },
-            "no-browser": { type: "boolean" },
-            url: { type: "string" },
-            events: { type: "string" },
-            enable: { type: "boolean" },
-            disable: { type: "boolean" },
-            "video-streaming": { type: "string" },
-            "hls-renditions": { type: "string" },
-            webp: { type: "string" },
-            "webp-quality": { type: "string" },
-            captions: { type: "string" },
-            help: { type: "boolean", short: "h" },
-            version: { type: "boolean", short: "v" },
-        },
-    });
+    const { values, positionals } = parseCliArgs(argv);
     const flags: commands.Flags = {
         ...values,
         browser: !values["no-browser"],
@@ -130,6 +110,8 @@ async function main(argv: string[]): Promise<void> {
             return commands.get(args, flags);
         case "seal":
             return commands.seal(args, flags);
+        case "update":
+            return commands.update(args, flags);
         case "rm":
         case "delete":
             return commands.remove(args, flags);

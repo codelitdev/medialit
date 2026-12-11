@@ -25,6 +25,7 @@ export { SYSTEM_SUBJECT };
 export type ProductEvent =
     | "media.uploaded"
     | "media.sealed"
+    | "media.updated"
     | "media.processing.settled"
     | "media.deleted"
     | "webhook.delivered"

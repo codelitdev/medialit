@@ -86,6 +86,7 @@ export async function uploadFile(
                 access: options.access || "private",
                 caption: options.caption || "",
                 ...(options.uniquePath ? { uniquePath: "true" } : {}),
+                ...(options.replaces ? { replaces: options.replaces } : {}),
             },
             retryDelays: options.retryDelays || DEFAULT_RETRY_DELAYS,
             onShouldRetry: (err) => shouldRetryUpload(err),

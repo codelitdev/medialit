@@ -9,7 +9,13 @@ import { getSignatureFromReq } from "./utils";
  * before an upload is parsed. The signature's group is put on `req.group`.
  */
 export default async function signature(
-    req: Request & { user?: any; appId?: string; group?: string },
+    req: Request & {
+        user?: any;
+        appId?: string;
+        group?: string;
+        /** The signature, and the media it may replace, if any. */
+        signatureAuth?: { replacesMediaId?: string };
+    },
     res: Response,
     next: (...args: any[]) => void,
 ) {
@@ -33,6 +39,7 @@ export default async function signature(
     if (response.group) {
         req.group = response.group;
     }
+    req.signatureAuth = { replacesMediaId: response.replacesMediaId };
 
     next();
 }

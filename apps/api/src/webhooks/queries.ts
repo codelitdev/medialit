@@ -14,12 +14,13 @@ export const WEBHOOK_EVENTS = [
     "media.processing.ready",
     "media.processing.failed",
     "media.captions.ready",
+    "media.updated",
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
 /** What an endpoint created without `events` gets. `media.captions.ready`
- * is opt-in (pipelines-phase-2.md, D8), so an app that never asked for it
- * never receives it. */
+ * (pipelines-phase-2.md, D8) and `media.updated` (issue #308) are opt-in,
+ * so an app that never asked for them never receives them. */
 export const DEFAULT_WEBHOOK_EVENTS: readonly WebhookEvent[] = [
     "media.processing.ready",
     "media.processing.failed",

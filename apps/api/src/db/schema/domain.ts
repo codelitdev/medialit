@@ -146,6 +146,10 @@ export const media = pgTable(
          * upload streams, again when seal converts the file to WebP, and by
          * the `media.hash` job otherwise. Null until known. */
         sha256: text("sha256"),
+        /** Goes up by one each time a replacement upload replaces the main
+         * file's content (issue #308). The `media.hash` job stores a hash
+         * only for the content version it read. */
+        contentVersion: integer("content_version").notNull().default(0),
         /** The upload asked for a unique path (issue #306): its group is a
          * normalized folder such as `/photos/2026`, and no other sealed
          * media in the app sits at the same group and originalFileName,
@@ -158,8 +162,17 @@ export const media = pgTable(
         changeSeq: bigint("change_seq", { mode: "number" })
             .notNull()
             .default(0),
+        /** For a replacement upload (issue #308): the public ID of the
+         * sealed media in the same app whose content it replaces at seal. */
+        replacesMediaId: text("replaces_media_id"),
+        /** When this replacement upload's content went to the media it
+         * replaces. The temp row stays until it expires, so a seal retried
+         * after it committed still answers with the replaced media. */
+        replacedAt: timestamp("replaced_at", { withTimezone: true }),
         /** The token of the seal that holds this media, and when its claim
-         * expires. Set only while a seal is converting and copying. */
+         * expires. Set only while a seal is converting and copying: on a
+         * temp media, by its own seal; on a sealed media, by the seal of a
+         * replacement upload writing to its files. */
         sealClaim: text("seal_claim"),
         sealingUntil: timestamp("sealing_until", { withTimezone: true }),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
@@ -317,6 +330,10 @@ export const signatures = pgTable(
         signature: text("signature").notNull().unique(),
         validTill: timestamp("valid_till", { withTimezone: true }).notNull(),
         group: text("group_name"),
+        /** Set when the signature was minted to replace one media's
+         * content (issue #308). Only that replacement can use it; a
+         * signature without it can't replace anything. */
+        replacesMediaId: text("replaces_media_id"),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     },
     (table) => ({

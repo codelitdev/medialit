@@ -352,6 +352,75 @@ describe("MediaLit", () => {
         });
     });
 
+    describe("replace and update", () => {
+        test("replace uploads with replaces, then seals the upload", async () => {
+            const calls: Array<[string, RequestInit]> = [];
+            global.fetch = mock.fn(async (url: string, init: RequestInit) => {
+                calls.push([url, init]);
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () =>
+                        url.endsWith("/media/create")
+                            ? { mediaId: "upload1" }
+                            : { mediaId: "m1" },
+                } as Response;
+            }) as any;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            const media = await client.replace("m1", Buffer.from("new"), {
+                fileName: "a.png",
+            });
+            assert.strictEqual(media.mediaId, "m1");
+            assert.ok(calls[0][0].endsWith("/media/create"));
+            const form = calls[0][1].body as FormData;
+            assert.strictEqual(form.get("replaces"), "m1");
+            assert.strictEqual(form.get("access"), null);
+            assert.ok(calls[1][0].endsWith("/media/seal/upload1"));
+        });
+
+        test("replace refuses a bad media ID before any request", async () => {
+            const fetchMock = mock.fn();
+            global.fetch = fetchMock as any;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            await assert.rejects(
+                client.replace("../x", Buffer.from("new")),
+                /Invalid media ID/,
+            );
+            assert.strictEqual(fetchMock.mock.callCount(), 0);
+        });
+
+        test("update sends a PATCH with the changes", async () => {
+            const fetchMock = mock.fn(
+                async () =>
+                    ({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ mediaId: "m1" }),
+                    }) as Response,
+            );
+            global.fetch = fetchMock;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            await client.update("m1", { group: "/b", caption: null });
+            const [url, init] = fetchMock.mock.calls[0]
+                .arguments as unknown as [string, RequestInit];
+            assert.strictEqual(url, `${mockEndpoint}/media/m1`);
+            assert.strictEqual(init.method, "PATCH");
+            assert.deepStrictEqual(JSON.parse(init.body as string), {
+                group: "/b",
+                caption: null,
+            });
+        });
+    });
+
     describe("webhooks", () => {
         test("each method posts to its /settings/webhooks route", async () => {
             const endpoint = {

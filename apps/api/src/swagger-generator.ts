@@ -11,6 +11,7 @@ import {
     mediaCountResponseSchema,
     mediaSizeResponseSchema,
     mediaChangesSchema,
+    updateMediaSchema,
     mediaChangesResponseSchema,
 } from "./media/schemas";
 import {
@@ -122,6 +123,7 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
         "post /media/get": "listMedia",
         "post /media/changes": "listMediaChanges",
         "post /media/seal/{mediaId}": "sealMedia",
+        "patch /media/{mediaId}": "updateMedia",
         "delete /media/delete/{mediaId}": "deleteMedia",
     };
 
@@ -142,6 +144,7 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
         MediaSettingsPayload: joiToSwagger(mediaSettingsSchema).swagger,
         UploadMediaPayload: joiToSwagger(uploadMediaSchema).swagger,
         GetMediaQuery: joiToSwagger(getMediaSchema).swagger,
+        UpdateMediaPayload: joiToSwagger(updateMediaSchema).swagger,
         MediaChangesQuery: joiToSwagger(mediaChangesSchema).swagger,
         MediaChangesResponse: joiToSwagger(mediaChangesResponseSchema).swagger,
         SignatureResponse: joiToSwagger(signatureResponseSchema).swagger,

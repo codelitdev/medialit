@@ -58,6 +58,7 @@ const EXPECTED_CLI_COMMANDS = [
     "seal",
     "settings",
     "settings set",
+    "update",
     "upload",
     "webhooks create",
     "webhooks ls",
@@ -547,6 +548,82 @@ export async function runCliIntegrationTests(
         }
         await checkTotals(0, 0);
         log("PASS upload --path and --dir, a taken path is refused, ls --dir");
+
+        // Replace and update in place (issue #308).
+        const [replacedOriginal] = (await json([
+            "upload",
+            await writeImage(`${group}-photo.png`),
+            "--path",
+            `${group}/Replace/Photo.png`,
+        ])) as JsonObject[];
+        const replaceId = text(replacedOriginal.mediaId, "mediaId");
+        pending.add(replaceId);
+        const nextPng = generatePng(80, 40);
+        const nextPath = join(workDir, `${group}-next.png`);
+        await writeFile(nextPath, Uint8Array.from(nextPng));
+        const [replacedMedia] = (await json([
+            "upload",
+            nextPath,
+            "--replace",
+            replaceId,
+        ])) as JsonObject[];
+        assert.equal(replacedMedia.mediaId, replaceId);
+        assert.equal(replacedMedia.group, `/${group}/Replace`);
+        assert.equal(replacedMedia.originalFileName, "Photo.png");
+        assert.equal(replacedMedia.size, nextPng.length);
+        assert.equal(replacedMedia.sha256, sha256(nextPng));
+        assert.deepEqual(
+            await download(text(replacedMedia.file, "file URL")),
+            nextPng,
+        );
+        await checkTotals(nextPng.length, 1);
+        await fails(
+            ["upload", nextPath, nextPath, "--replace", replaceId],
+            /one file/,
+        );
+        await fails(
+            ["upload", nextPath, "--replace", replaceId, "--public"],
+            /doesn't apply with --replace/,
+        );
+        const jpgPath = join(workDir, `${group}-next.jpg`);
+        await writeFile(jpgPath, Uint8Array.from(nextPng));
+        await fails(
+            ["upload", jpgPath, "--replace", replaceId],
+            /same extension/,
+        );
+        log(
+            "PASS upload --replace keeps the ID and path; bad uses are refused",
+        );
+
+        const updated = object(
+            await json([
+                "update",
+                "--path",
+                `${group}/Replace/Moved.png`,
+                "--caption",
+                "moved",
+                "--",
+                replaceId,
+            ]),
+            "updated media",
+        );
+        assert.equal(updated.mediaId, replaceId);
+        assert.equal(updated.group, `/${group}/Replace`);
+        assert.equal(updated.originalFileName, "Moved.png");
+        assert.equal(updated.caption, "moved");
+        const renamed = (
+            await ok(["update", "--name", "Final.png", "--", replaceId])
+        ).stdout;
+        assert.match(renamed, new RegExp(`/${group}/Replace/Final\\.png`));
+        await fails(withId("update", replaceId), /Pass --path/);
+        await fails(
+            ["update", "--name", "Final.jpg", "--", replaceId],
+            /extension/,
+        );
+        await json(withId("rm", replaceId));
+        pending.delete(replaceId);
+        await checkTotals(0, 0);
+        log("PASS update moves, renames and re-captions a file");
 
         await fails(["webhooks"], /Usage: medialit webhooks/);
         await fails(["webhooks", "frobnicate"], /Unknown webhooks command/);

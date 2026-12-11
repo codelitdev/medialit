@@ -10,6 +10,10 @@ import {
     uniqueLocation,
 } from "../../media/media-path";
 import { mediaSchema } from "./schemas";
+import {
+    ReplaceRejectedError,
+    ReplaceTargetGoneError,
+} from "../../media/replace";
 
 const BASE64_ERROR = toolError("validation_failed", {
     reason: "invalid_base64",
@@ -53,6 +57,12 @@ const uploadInputSchema = z.object({
         .describe(
             "Keep the file at a unique path: group is its folder and fileName its name. Fails with a conflict when a sealed file in the app is already there, ignoring case",
         ),
+    replaces: z
+        .string()
+        .optional()
+        .describe(
+            "The mediaId of a sealed file whose content this upload replaces when sealed. The file keeps its mediaId, URLs, path, caption and access, so access, group, caption and uniquePath are ignored. fileName must have the same extension. Sealing returns the replaced file",
+        ),
 });
 
 export const uploadTools = (): MedialitMcpTool[] => [
@@ -78,7 +88,7 @@ export async function handleUploadMediaTool({
 }) {
     const { user, userId, appId } = context;
 
-    if (args.uniquePath) {
+    if (args.uniquePath && !args.replaces) {
         try {
             uniqueLocation(args.group, args.fileName);
         } catch (err) {
@@ -131,9 +141,22 @@ export async function handleUploadMediaTool({
             access: args.access || "private",
             caption: args.caption || "",
             group: args.group,
-            uniquePath: args.uniquePath,
+            uniquePath: args.uniquePath && !args.replaces,
+            replaces: args.replaces,
         });
     } catch (err) {
+        if (err instanceof ReplaceTargetGoneError) {
+            return toolError("not_found", {
+                reason: "replace_target_gone",
+                message: err.message,
+            });
+        }
+        if (err instanceof ReplaceRejectedError) {
+            return toolError("validation_failed", {
+                reason: "replace_rejected",
+                message: err.message,
+            });
+        }
         if (err instanceof PathTakenError) {
             return toolError("conflict", {
                 reason: "path_taken",

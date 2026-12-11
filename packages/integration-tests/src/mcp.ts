@@ -47,6 +47,7 @@ const EXPECTED_MCP_TOOLS = [
     "list_webhooks",
     "seal_media",
     "test_webhook",
+    "update_media",
     "update_media_settings",
     "update_webhook",
     "upload_media",
@@ -716,6 +717,115 @@ export async function runMcpIntegrationTests(
         await checkTotals(0, 0);
         log(
             "PASS upload_media and seal_media unique paths: kept, taken paths refused, list_media by folder",
+        );
+
+        // Replace and update in place (issue #308).
+        const swapFolder = `/${group}/Swap`;
+        const swapOriginal = object(
+            (await uploadAt(swapFolder, "Photo.png")).structuredContent,
+            "upload_media",
+        );
+        const swapId = text(swapOriginal.mediaId, "mediaId");
+        pending.add(swapId);
+        await client.callTool("seal_media", { mediaId: swapId, confirm: true });
+        const nextPng = generatePng(80, 40);
+        const replacement = await client.callTool("upload_media", {
+            fileBase64: nextPng.toString("base64"),
+            fileName: "next.png",
+            mimeType: "image/png",
+            replaces: swapId,
+        });
+        const replacementId = text(replacement.mediaId, "mediaId");
+        pending.add(replacementId);
+        assert.notEqual(replacementId, swapId);
+        const swapped = await client.callTool("seal_media", {
+            mediaId: replacementId,
+            confirm: true,
+        });
+        assert.equal(swapped.mediaId, swapId);
+        assert.equal(swapped.group, swapFolder);
+        assert.equal(swapped.originalFileName, "Photo.png");
+        if (swapped.mimeType === "image/png") {
+            assert.equal(swapped.size, nextPng.length);
+            assert.equal(swapped.sha256, sha256(nextPng));
+        }
+        await client.callTool("delete_media", {
+            mediaId: replacementId,
+            confirm: true,
+        });
+        pending.delete(replacementId);
+        assert.deepEqual(
+            toolErrorOf(
+                await client.callToolResult("upload_media", {
+                    fileBase64: nextPng.toString("base64"),
+                    fileName: "next.png",
+                    mimeType: "image/png",
+                    replaces: "missing-media",
+                }),
+            ),
+            { code: "not_found", reason: "replace_target_gone" },
+        );
+        assert.deepEqual(
+            toolErrorOf(
+                await client.callToolResult("upload_media", {
+                    fileBase64: nextPng.toString("base64"),
+                    fileName: "next.jpg",
+                    mimeType: "image/png",
+                    replaces: swapId,
+                }),
+            ),
+            { code: "validation_failed", reason: "replace_rejected" },
+        );
+        const scoped = await client.callTool("create_upload_signature", {
+            replaces: swapId,
+        });
+        text(scoped.signature, "signature");
+        log("PASS upload_media with replaces keeps the ID and path");
+
+        const moved = await client.callTool("update_media", {
+            mediaId: swapId,
+            group: `${swapFolder}/Moved`,
+            name: "Renamed.png",
+            caption: "moved",
+        });
+        assert.equal(moved.mediaId, swapId);
+        assert.equal(moved.group, `${swapFolder}/Moved`);
+        assert.equal(moved.originalFileName, "Renamed.png");
+        assert.equal(moved.caption, "moved");
+        assert.deepEqual(
+            toolErrorOf(
+                await client.callToolResult("update_media", {
+                    mediaId: swapId,
+                    name: "Renamed.jpg",
+                }),
+            ),
+            { code: "validation_failed", reason: "invalid_path" },
+        );
+        assert.deepEqual(
+            toolErrorOf(
+                await client.callToolResult("update_media", {
+                    mediaId: swapId,
+                }),
+            ),
+            { code: "validation_failed", reason: "nothing_to_update" },
+        );
+        assert.equal(
+            toolErrorOf(
+                await client.callToolResult("update_media", {
+                    mediaId: "missing-media",
+                    caption: "x",
+                }),
+            ).code,
+            "not_found",
+        );
+        await client.callTool("delete_media", {
+            mediaId: swapId,
+            confirm: true,
+        });
+        pending.delete(swapId);
+        await checkTotals(0, 0);
+        log(
+            "PASS update_media moves, renames and re-captions; errors are typed",
         );
 
         const deleteWebhookTool = object(

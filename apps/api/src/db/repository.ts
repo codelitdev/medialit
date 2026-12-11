@@ -125,6 +125,11 @@ export type MediaRecord = {
     /** The upload asked for a unique path: `group` is its folder and
      * `originalFileName` its name. */
     uniquePath: boolean;
+    /** A replacement upload (issue #308): the media whose content it
+     * replaces at seal. */
+    replacesMediaId?: string;
+    /** Set once a replacement upload's content went to that media. */
+    replacedAt?: Date;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -166,6 +171,8 @@ export type SignatureRecord = {
     signature: string;
     validTill: Date;
     group?: string;
+    /** Minted to replace this media's content, and only that. */
+    replacesMediaId?: string;
 };
 
 /** A signature that is still usable: its app exists and its key, if any, is
@@ -181,6 +188,8 @@ export type TusMetadata = {
     /** The upload asked for a unique path; group and fileName are
      * normalized. */
     uniquePath?: boolean;
+    /** A replacement upload: the media whose content it replaces. */
+    replaces?: string;
 };
 
 export type TusUploadRecord = {
@@ -268,6 +277,8 @@ export function mapMedia(row: typeof media.$inferSelect): MediaRecord {
         metadata: row.metadata ?? undefined,
         sha256: row.sha256 ?? null,
         uniquePath: row.uniquePath,
+        replacesMediaId: row.replacesMediaId ?? undefined,
+        replacedAt: row.replacedAt ?? undefined,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     };
@@ -1206,6 +1217,8 @@ export async function deleteMediaRecord(
 export type SealClaim =
     | { status: "claimed"; mediaRowId: string }
     | { status: "sealed" }
+    /** A replacement upload whose content already went to `mediaId`. */
+    | { status: "replaced"; mediaId: string }
     | { status: "busy" }
     | { status: "missing" };
 
@@ -1239,6 +1252,7 @@ export async function claimSeal(input: {
             and(
                 owned,
                 eq(media.temp, true),
+                isNull(media.replacedAt),
                 or(
                     isNull(media.sealingUntil),
                     lt(media.sealingUntil, sql`now()`),
@@ -1250,11 +1264,18 @@ export async function claimSeal(input: {
         return { status: "claimed", mediaRowId: claimed[0].id };
     }
     const [row] = await db
-        .select({ temp: media.temp })
+        .select({
+            temp: media.temp,
+            replacedAt: media.replacedAt,
+            replacesMediaId: media.replacesMediaId,
+        })
         .from(media)
         .where(owned)
         .limit(1);
     if (!row) return { status: "missing" };
+    if (row.replacedAt && row.replacesMediaId) {
+        return { status: "replaced", mediaId: row.replacesMediaId };
+    }
     return row.temp ? { status: "busy" } : { status: "sealed" };
 }
 
@@ -1448,11 +1469,14 @@ export async function completeUploadingMediaRecord(input: {
     accessControl: "public" | "private";
     group?: string;
     caption?: string;
+    /** A replacement upload: the media whose content it replaces. */
+    replacesMediaId?: string;
 }): Promise<string | null> {
     return await getDb().transaction(async (tx) => {
         const rows = await tx
             .update(media)
             .set({
+                replacesMediaId: input.replacesMediaId ?? null,
                 fileName: input.fileName,
                 mimeType: input.mimeType,
                 size: input.size,
@@ -1657,6 +1681,7 @@ export async function createSignature(input: {
     appId: string;
     apiKeyId?: string;
     group?: string;
+    replacesMediaId?: string;
     id?: string;
     signature?: string;
     validTill?: Date;
@@ -1675,6 +1700,7 @@ export async function createSignature(input: {
                 input.validTill ||
                 new Date(Date.now() + SIGNATURE_VALIDITY_MINUTES * 60000),
             group: input.group,
+            replacesMediaId: input.replacesMediaId ?? null,
             createdAt: input.createdAt || now(),
         })
         .returning();
@@ -1691,6 +1717,7 @@ function mapSignature(row: typeof signatures.$inferSelect): SignatureRecord {
         signature: row.signature,
         validTill: row.validTill,
         group: row.group || undefined,
+        replacesMediaId: row.replacesMediaId ?? undefined,
     };
 }
 
@@ -1878,6 +1905,7 @@ export async function getMediaRowForHashing(mediaRowId: string): Promise<{
     temp: boolean;
     uploaded: boolean;
     sha256: string | null;
+    contentVersion: number;
 } | null> {
     const [row] = await getDb()
         .select({
@@ -1888,6 +1916,7 @@ export async function getMediaRowForHashing(mediaRowId: string): Promise<{
             temp: media.temp,
             uploaded: media.uploaded,
             sha256: media.sha256,
+            contentVersion: media.contentVersion,
         })
         .from(media)
         .where(eq(media.id, mediaRowId))
@@ -1898,13 +1927,17 @@ export async function getMediaRowForHashing(mediaRowId: string): Promise<{
 /**
  * Records the hash the `media.hash` job read. Only fills a missing hash, and
  * only while the row still names the file that was read: a WebP conversion
- * at seal changes the name and type and records its own hash. Publishing
- * copies the bytes unchanged, so a hash read before it still holds.
+ * at seal changes the name and type and records its own hash, and a
+ * replacement upload changes the content version even when it keeps the
+ * name and type. Publishing copies the bytes unchanged, so a hash read
+ * before it still holds.
  */
 export async function setMissingMediaSha256(input: {
     mediaRowId: string;
     fileName: string;
     mimeType: string;
+    /** The content version the job read before hashing. */
+    contentVersion: number;
     sha256: string;
 }): Promise<boolean> {
     const rows = await getDb()
@@ -1915,6 +1948,7 @@ export async function setMissingMediaSha256(input: {
                 eq(media.id, input.mediaRowId),
                 eq(media.fileName, input.fileName),
                 eq(media.mimeType, input.mimeType),
+                eq(media.contentVersion, input.contentVersion),
                 eq(media.uploaded, true),
                 isNull(media.sha256),
             ),

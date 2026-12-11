@@ -147,6 +147,7 @@ test("an API key sent as x-medialit-apikey lists and calls tools", async () => {
         "list_webhooks",
         "seal_media",
         "test_webhook",
+        "update_media",
         "update_media_settings",
         "update_webhook",
         "upload_media",
@@ -215,7 +216,7 @@ test("2025-era clients initialize without a session", async () => {
         "mcp-protocol-version": "2025-11-25",
     });
     assert.equal(tools.status, 200);
-    assert.equal((await tools.json()).result.tools.length, 16);
+    assert.equal((await tools.json()).result.tools.length, 17);
 });
 
 test("a request without credentials gets the OAuth challenge", async () => {

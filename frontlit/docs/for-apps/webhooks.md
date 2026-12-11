@@ -37,13 +37,14 @@ The test action answers `{ "result": "delivered", "status": 200 }`, or `"failed"
 
 ## Events
 
-| Event                     | When                                                     |
-| ------------------------- | -------------------------------------------------------- |
-| `media.processing.ready`  | Processing of a sealed file finished.                    |
-| `media.processing.failed` | Some processing of a sealed file failed. The file works. |
-| `media.captions.ready`    | [Captions](/docs/concepts#captions) finished or failed.  |
+| Event                     | When                                                                                         |
+| ------------------------- | -------------------------------------------------------------------------------------------- |
+| `media.processing.ready`  | Processing of a sealed file finished.                                                        |
+| `media.processing.failed` | Some processing of a sealed file failed. The file works.                                     |
+| `media.captions.ready`    | [Captions](/docs/concepts#captions) finished or failed.                                      |
+| `media.updated`           | A file was [replaced, moved, renamed or re-captioned](/docs/concepts#update-files-in-place). |
 
-Endpoints receive the two processing events unless you pass `events`. `media.captions.ready` is sent only to endpoints that list it. A failed step never makes the original file unavailable.
+Endpoints receive the two processing events unless you pass `events`. `media.captions.ready` and `media.updated` are sent only to endpoints that list them. A failed step never makes the original file unavailable.
 
 Captions don't hold up `media.processing.ready`: a video is ready to play once its poster and its MP4 or HLS are done, and its `derivatives.captions` may still be `queued` or `processing` then. `media.captions.ready` follows when captions are done, with `derivatives.captions.status` `ready` or `failed` (and its `error`). The two can arrive in either order, and `status` in a captions event is the file's processing status at that moment, which can still be `processing`.
 
@@ -68,6 +69,28 @@ Sealed videos send an event once their poster is made. A failure that leaves the
 ```
 
 For `media.processing.failed`, `status` is `failed`, and each failed derivative has an `error`.
+
+`media.updated` says what changed in `changed`: `content` (a replacement was sealed), `path` (a move or rename) or `caption`. `media` has the file's details as they are now. After a replacement, the processing events follow as for a new upload.
+
+```json
+{
+    "type": "media.updated",
+    "timestamp": "2026-12-11T09:00:00.000Z",
+    "data": {
+        "mediaId": "Hk3pX0lQ7cY9tWm2",
+        "appId": "a8Jd03kLs9QpZx1n",
+        "changed": ["content"],
+        "media": {
+            "originalFileName": "beach.jpg",
+            "group": "/photos/2026",
+            "caption": null,
+            "mimeType": "image/jpeg",
+            "size": 184213,
+            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+        }
+    }
+}
+```
 
 The payload carries IDs and statuses only, never URLs: signed URLs for private files expire. Call `POST /media/get/:mediaId` (or `get` in the SDK) to get the file's URLs.
 
