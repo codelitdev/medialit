@@ -1240,6 +1240,24 @@ export async function deleteMediaRecord(
         .where(and(eq(media.userId, userId), eq(media.mediaId, mediaId)));
 }
 
+/** Deletes a media row only while `token` still holds its claim (a
+ * conditional delete, issue #309). False when the claim was lost. */
+export async function deleteClaimedMediaRecord(input: {
+    mediaRowId: string;
+    token: string;
+}): Promise<boolean> {
+    const rows = await getDb()
+        .delete(media)
+        .where(
+            and(
+                eq(media.id, input.mediaRowId),
+                eq(media.sealClaim, input.token),
+            ),
+        )
+        .returning({ id: media.id });
+    return rows.length > 0;
+}
+
 /** What `claimSeal` found. `claimed` carries the row's internal ID. */
 export type SealClaim =
     | { status: "claimed"; mediaRowId: string }

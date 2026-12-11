@@ -13,6 +13,7 @@ import {
     completeUploadingMediaRecord,
     createMediaRecord,
     createUploadingMediaRecord,
+    deleteClaimedMediaRecord,
     deleteMediaRecord,
     findSealedMediaAtPath,
     getMediaRecord,
@@ -602,6 +603,72 @@ describe("versions (issue #309)", () => {
             inTransaction: async () => {},
         });
         assert.deepEqual(result, { status: "stale", version: 5 });
+    });
+
+    test("a replacement with the same content still moves the media in the feed", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        const feed = async () =>
+            (
+                await listMediaChanges({
+                    userId: owner.user.id,
+                    appId: owner.app.id,
+                    after: { seq: -1, mediaId: "" },
+                    floor: -1,
+                    limit: 100,
+                })
+            ).changes.filter((c) => c.type === "upsert");
+        const [before] = await feed();
+        const upload = await replacement(owner, target.mediaId, 100, 1);
+        const result = await commitReplace({
+            uploadRowId: upload.rowId,
+            token: upload.token,
+            // The same bytes and details the media already has.
+            content: { ...content, size: 100, sha256: "a".repeat(64) },
+            inTransaction: async () => {},
+        });
+        assert.equal(result.status, "committed");
+        const [after] = await feed();
+        assert.ok(after.seq > before.seq, "a new place in the feed");
+        assert.equal(after.type === "upsert" && after.media.version, 2);
+    });
+
+    test("a conditional delete keeps the row when its claim was lost", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        assert.deepEqual(
+            await claimReplaceTarget({
+                targetRowId: target.rowId,
+                token: "delete",
+                claimMs: 60_000,
+                ifVersion: 1,
+            }),
+            { status: "claimed" },
+        );
+        // The claim ran out and a replacement took the media.
+        await getDb()
+            .update(schema.media)
+            .set({ sealClaim: "replacement" })
+            .where(eq(schema.media.id, target.rowId));
+        assert.equal(
+            await deleteClaimedMediaRecord({
+                mediaRowId: target.rowId,
+                token: "delete",
+            }),
+            false,
+        );
+        assert.equal(await versionOf(target.rowId), 1);
+        await getDb()
+            .update(schema.media)
+            .set({ sealClaim: "delete" })
+            .where(eq(schema.media.id, target.rowId));
+        assert.equal(
+            await deleteClaimedMediaRecord({
+                mediaRowId: target.rowId,
+                token: "delete",
+            }),
+            true,
+        );
     });
 
     test("a claim on a deleted media is stale with no version", async () => {

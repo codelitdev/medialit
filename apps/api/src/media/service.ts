@@ -22,11 +22,13 @@ import {
 } from "./queries";
 import {
     claimReplaceTarget,
+    deleteClaimedMediaRecord,
     getDb,
     listDerivativesByMediaId,
     listMediaRecordsByIds,
     meetsVersion,
     releaseSealClaim,
+    renewSealClaim,
     type IfVersion,
 } from "@/db";
 import { randomBytes } from "node:crypto";
@@ -399,6 +401,20 @@ async function deleteMedia({
                 throw new PreconditionFailedError(mediaId, claim.version);
             }
             if (claim.status === "busy") throw new MediaBusyError(mediaId);
+            // Keep the claim while the files go, however long that takes.
+            const renewal = setInterval(() => {
+                renewSealClaim({
+                    mediaRowId: media.id,
+                    token,
+                    claimMs: DELETE_CLAIM_MS,
+                }).catch((err) =>
+                    logger.warn(
+                        { err, media_id: mediaId },
+                        "Delete claim renewal failed",
+                    ),
+                );
+            }, DELETE_CLAIM_MS / 4);
+            renewal.unref?.();
             try {
                 await mediaService.removeStoredFiles(media);
             } catch (err) {
@@ -406,8 +422,23 @@ async function deleteMedia({
                     () => {},
                 );
                 throw err;
+            } finally {
+                clearInterval(renewal);
             }
-            await deleteMediaQuery(userId, mediaId);
+            // Only while the claim holds: if it ran out and a replacement
+            // took the media, that replacement's row stays.
+            if (
+                !(await deleteClaimedMediaRecord({
+                    mediaRowId: media.id,
+                    token,
+                }))
+            ) {
+                logger.error(
+                    { media_id: mediaId, app_id: appId },
+                    "Delete claim lost while removing the media's files",
+                );
+                throw new MediaBusyError(mediaId);
+            }
             await sweepAfterDelete(media);
             reportDeleted(media, appId);
             return;
