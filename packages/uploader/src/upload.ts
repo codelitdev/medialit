@@ -64,6 +64,17 @@ export async function uploadFile(
             "Pass fileName when uploading a Blob or a stream",
         );
     }
+    const { replacesVersion } = options;
+    if (replacesVersion !== undefined) {
+        if (!options.replaces) {
+            throw new MediaLitUploadError("replacesVersion needs replaces");
+        }
+        if (!Number.isInteger(replacesVersion) || replacesVersion < 1) {
+            throw new MediaLitUploadError(
+                "replacesVersion must be a version, a whole number from 1",
+            );
+        }
+    }
 
     return new Promise<UploadedMedia>((resolve, reject) => {
         let settled = false;
@@ -87,6 +98,9 @@ export async function uploadFile(
                 caption: options.caption || "",
                 ...(options.uniquePath ? { uniquePath: "true" } : {}),
                 ...(options.replaces ? { replaces: options.replaces } : {}),
+                ...(replacesVersion !== undefined
+                    ? { replacesVersion: String(replacesVersion) }
+                    : {}),
             },
             retryDelays: options.retryDelays || DEFAULT_RETRY_DELAYS,
             onShouldRetry: (err) => shouldRetryUpload(err),

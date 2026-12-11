@@ -70,7 +70,7 @@ Sealed videos send an event once their poster is made. A failure that leaves the
 
 For `media.processing.failed`, `status` is `failed`, and each failed derivative has an `error`.
 
-`media.updated` says what changed in `changed`: `content` (a replacement was sealed), `path` (a move or rename) or `caption`. `media` has the file's details as they are now. After a replacement, the processing events follow as for a new upload.
+`media.updated` says what changed in `changed`: `content` (a replacement was sealed), `path` (a move or rename) or `caption`. `media` has the file's details as they are now, including its new `version`; see [Conditional writes](/docs/concepts#conditional-writes). After a replacement, the processing events follow as for a new upload.
 
 ```json
 {
@@ -86,7 +86,8 @@ For `media.processing.failed`, `status` is `failed`, and each failed derivative 
             "caption": null,
             "mimeType": "image/jpeg",
             "size": 184213,
-            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+            "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            "version": 2
         }
     }
 }

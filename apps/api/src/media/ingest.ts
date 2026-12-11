@@ -160,7 +160,12 @@ export interface StoredUpload extends UploadTarget {
     /** A replacement upload (issue #308): the sealed media whose content it
      * replaces at seal, from `resolveReplacement`. The upload takes its
      * access; its path and caption stay with that media. */
-    replaces?: { mediaId: string; accessControl: "public" | "private" };
+    replaces?: {
+        mediaId: string;
+        accessControl: "public" | "private";
+        /** The version the media must still have at seal (issue #309). */
+        version?: number;
+    };
 }
 
 /**
@@ -304,6 +309,7 @@ export async function finalizeStoredUpload(
                 ? {
                       accessControl: upload.replaces.accessControl,
                       replacesMediaId: upload.replaces.mediaId,
+                      replacesVersion: upload.replaces.version,
                   }
                 : {
                       accessControl:

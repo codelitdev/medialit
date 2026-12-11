@@ -13,6 +13,10 @@ export interface Media {
      * same group and originalFileName, ignoring case. Missing on older
      * servers. */
     uniquePath?: boolean;
+    /** Goes up by one each time the file's content, path or caption
+     * changes. Pass it as `ifVersion` so a write happens only if nobody
+     * changed the file since. Missing on older servers. */
+    version?: number;
     thumbnailGenerated: boolean;
     accessControl: AccessControl;
     group?: string;
@@ -83,6 +87,8 @@ export interface MediaChangeItem {
     size: number;
     sha256: string | null;
     uniquePath: boolean;
+    /** See `Media.version`. Missing on older servers. */
+    version?: number;
     access: AccessControl;
     /** Empty when the file has no thumbnail. */
     thumbnail: string;

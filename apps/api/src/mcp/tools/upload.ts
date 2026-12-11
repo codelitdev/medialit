@@ -3,14 +3,16 @@ import mediaService from "../../media/service";
 import { validateUploadConstraints } from "../../media/storage-middleware";
 import type { MedialitMcpContext, MedialitMcpTool } from "../context";
 import { medialitTool } from "../tool";
-import { toolError } from "./errors";
+import { toolError, versionMismatch } from "./errors";
+import { pathTaken } from "./media";
 import {
     InvalidPathError,
     PathTakenError,
     uniqueLocation,
 } from "../../media/media-path";
-import { mediaSchema } from "./schemas";
+import { ifVersionSchema, mediaSchema } from "./schemas";
 import {
+    PreconditionFailedError,
     ReplaceRejectedError,
     ReplaceTargetGoneError,
 } from "../../media/replace";
@@ -63,6 +65,9 @@ const uploadInputSchema = z.object({
         .describe(
             "The mediaId of a sealed file whose content this upload replaces when sealed. The file keeps its mediaId, URLs, path, caption and access, so access, group, caption and uniquePath are ignored. fileName must have the same extension. Sealing returns the replaced file",
         ),
+    replacesVersion: ifVersionSchema.describe(
+        "With replaces: only replace the file if it is still at this version, from its `version` field, when uploaded and when sealed. Fails with conflict (reason version_mismatch, with the current version) otherwise",
+    ),
 });
 
 export const uploadTools = (): MedialitMcpTool[] => [
@@ -87,6 +92,13 @@ export async function handleUploadMediaTool({
     args: z.infer<typeof uploadInputSchema>;
 }) {
     const { user, userId, appId } = context;
+
+    if (args.replacesVersion !== undefined && !args.replaces) {
+        return toolError("validation_failed", {
+            reason: "replaces_version_without_replaces",
+            message: "replacesVersion needs replaces",
+        });
+    }
 
     if (args.uniquePath && !args.replaces) {
         try {
@@ -143,8 +155,12 @@ export async function handleUploadMediaTool({
             group: args.group,
             uniquePath: args.uniquePath && !args.replaces,
             replaces: args.replaces,
+            replacesVersion: args.replacesVersion,
         });
     } catch (err) {
+        if (err instanceof PreconditionFailedError) {
+            return versionMismatch(err);
+        }
         if (err instanceof ReplaceTargetGoneError) {
             return toolError("not_found", {
                 reason: "replace_target_gone",
@@ -158,10 +174,7 @@ export async function handleUploadMediaTool({
             });
         }
         if (err instanceof PathTakenError) {
-            return toolError("conflict", {
-                reason: "path_taken",
-                message: err.message,
-            });
+            return await pathTaken(err, appId);
         }
         throw err;
     }

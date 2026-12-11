@@ -45,6 +45,9 @@ Options:
   --replace <id>        upload: replace that file's content with the one
                         file given (same extension). It keeps its ID, URL,
                         path, caption and access
+  --if-version <n>      upload --replace, update, rm: only if the file is
+                        still at version n (its "version" in --json
+                        output). Fails if someone changed it since
   --name <name>         update: the file's new name, same extension
   --page <n>, --limit <n>   ls: page through files
   --no-browser          login: print the URL instead of opening it
@@ -81,6 +84,7 @@ async function main(argv: string[]): Promise<void> {
         videoStreaming: values["video-streaming"],
         hlsRenditions: values["hls-renditions"],
         webpQuality: values["webp-quality"],
+        ifVersion: values["if-version"],
     };
     const [command, ...args] = positionals;
 

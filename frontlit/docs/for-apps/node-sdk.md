@@ -70,6 +70,7 @@ type={{
     fileName: { type: "string", description: 'Name to store. Defaults to the file name for a path, otherwise "file". Its extension sets the type.' },
     mimeType: { type: "string", description: "Overrides the type found from the file name." },
     replaces: { type: "string", description: "The mediaId of a sealed file whose content this upload replaces when it is sealed. Prefer replace, which also seals." },
+    replacesVersion: { type: "number", description: "With replaces: replace only if the file is still at this version. See [Conditional writes](/docs/concepts#conditional-writes)." },
   }}
 />
 
@@ -93,7 +94,9 @@ Keeps a temporary upload. Returns the media with its final `file` URL, which cha
 const media = await medialit.replace(mediaId, "./photo-v2.jpg");
 ```
 
-Replaces a sealed file's content: it uploads the new file and seals it. The file keeps its `mediaId`, URLs, path, caption and access, and gets a new thumbnail, `size` and `sha256`. The new file must have the same extension. It fails with `409` while the file is still processing or another replacement of it is being sealed. The options are `fileName`, `mimeType` and `processing`. See [Update files in place](/docs/concepts#update-files-in-place).
+Replaces a sealed file's content: it uploads the new file and seals it. The file keeps its `mediaId`, URLs, path, caption and access, and gets a new thumbnail, `size` and `sha256`. The new file must have the same extension. It fails with `409` while the file is still processing or another replacement of it is being sealed. The options are `fileName`, `mimeType`, `processing` and `ifVersion`. See [Update files in place](/docs/concepts#update-files-in-place).
+
+With `ifVersion`, the file is replaced only if it is still at that version; otherwise `replace` throws a `PreconditionFailedError`. See [Conditional writes](#conditional-writes).
 
 ## update
 
@@ -105,7 +108,7 @@ const media = await medialit.update(mediaId, {
 });
 ```
 
-Moves, renames or re-captions a sealed file. Its `mediaId`, URLs and content stay. Fields you leave out stay as they are; an empty or `null` `caption` clears it. A file with a [unique path](/docs/concepts#unique-paths) keeps it unique, so moving it where another file is fails with `409`. A new name must keep the extension.
+Moves, renames or re-captions a sealed file. Its `mediaId`, URLs and content stay. Fields you leave out stay as they are; an empty or `null` `caption` clears it. A file with a [unique path](/docs/concepts#unique-paths) keeps it unique, so moving it where another file is fails with `409`. A new name must keep the extension. Pass `{ ifVersion }` as the third argument to change the file only if it is still at that version.
 
 ## get
 
@@ -159,7 +162,28 @@ Returns what changed in the app since `cursor`, oldest first: files sealed or ch
 await medialit.delete(mediaId);
 ```
 
-Deletes the file and its thumbnail.
+Deletes the file and its thumbnail. Pass `{ ifVersion }` to delete it only if it is still at that version.
+
+## Conditional writes
+
+```ts
+import { PreconditionFailedError } from "medialit";
+
+const media = await medialit.get(mediaId);
+try {
+    await medialit.update(
+        mediaId,
+        { caption: "At the beach" },
+        { ifVersion: media.version },
+    );
+} catch (err) {
+    if (!(err instanceof PreconditionFailedError)) throw err;
+    // Someone changed the file since. err.version is its version now,
+    // or null if it was deleted. Fetch it again and decide.
+}
+```
+
+Every file has a `version` that goes up each time it is replaced, moved, renamed or re-captioned. `update()`, `delete()` and `replace()` take `ifVersion`, and `upload()` takes `replacesVersion` with `replaces`: the write happens only if the file is still at that version. `ifVersion: "*"` on `update()` and `delete()` only checks that the file exists. See [Conditional writes](/docs/concepts#conditional-writes).
 
 ## getCount and getStats
 

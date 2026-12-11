@@ -57,7 +57,7 @@ When your server creates an upload signature with a group, every file uploaded w
 Upload with **`uniquePath`** to keep a file at a path that no other file in the app has, for example to mirror a folder tree. The file's group is its folder and its file name is its name, so `group: "/photos/2026"` and `beach.jpg` give the path `/photos/2026/beach.jpg`.
 
 - Turn it on per upload: the `uniquePath` form field set to `true` on `POST /media/create`, `uniquePath` metadata on a [resumable upload](#resumable-uploads), the `uniquePath` option in the Node SDK and `@medialit/uploader`, the `uniquePath` input of the MCP `upload_media` tool, or `--path` and `--dir` in the CLI. Media responses say whether a file has one in `uniquePath`.
-- Paths ignore case: `/Photos/Beach.jpg` and `/photos/beach.jpg` are the same path. MediaLit keeps the case you sent. Uploading to a path where a sealed file already is fails with `409 Conflict`; delete that file first or pick another name. Temporary uploads don't hold a path, so when two drafts share one, the second to be sealed gets the `409` and stays temporary.
+- Paths ignore case: `/Photos/Beach.jpg` and `/photos/beach.jpg` are the same path. MediaLit keeps the case you sent. Uploading to a path where a sealed file already is fails with `409 Conflict`; delete that file first or pick another name. The `409` body names the file at that path in `existing`, with its `mediaId`, `version` and `sha256`, so you can [replace](#update-files-in-place) it instead, or skip the upload when the hash is the same. Temporary uploads don't hold a path, so when two drafts share one, the second to be sealed gets the `409` and stays temporary.
 - MediaLit tidies the group into a folder: `\` becomes `/`, repeated slashes collapse, a leading `/` is added and a trailing one removed, and no group means `/`. It rejects with `400` a folder or file name with `.` or `..` parts, control characters or any of `< > : " | ? *`, a part ending in a space or dot, or a path longer than 1024 characters.
 - With an [upload signature](#upload-signatures) that has a group, the file's folder is the signature's group, so a browser can only take paths inside it.
 - Uploads without `uniquePath` work as before and may share a name, even with a file that has a unique path. Turn it on for every upload in a folder you want to keep unique.
@@ -75,6 +75,18 @@ A sealed file can be moved, renamed, re-captioned or given new content without a
 - To **move, rename or re-caption** a file, send `PATCH /media/{mediaId}` with `group`, `name` or `caption`. In the Node SDK, call `medialit.update()`; over MCP, `update_media`; in the CLI, `medialit update`. A file with a [unique path](#unique-paths) keeps it unique: a move to a path another file has fails with `409`. A new name must keep the extension.
 - An [upload signature](#upload-signatures) can replace a file only if it was created with `replaces` set to that file's `mediaId`. It can then replace only that file.
 - The [changes feed](#changes-feed) reports a replaced file as an `upsert` with its new `sha256`, and a moved file as a `delete` at the old path followed by an `upsert`. Endpoints that subscribe to the `media.updated` [webhook](/docs/webhooks#events) hear about both.
+- To make sure nobody else changed the file since you last read it, send its version with the change; see [Conditional writes](#conditional-writes).
+
+## Conditional writes
+
+Every file has a `version`, a number that starts at `1` and goes up by one each time the file is replaced, moved, renamed or re-captioned. Media responses, `list` and the [changes feed](#changes-feed) include it, and `POST /media/get/{mediaId}` also sends it as an `ETag` header, such as `"3"`.
+
+Send the version you last saw with a change, and MediaLit makes the change only if the file is still at that version. Two people or devices editing the same file then can't overwrite each other's work without noticing. A write without a version works as before.
+
+- To **move, rename, re-caption or delete** a file only at a version, send `If-Match: "3"` with `PATCH /media/{mediaId}` or `DELETE /media/delete/{mediaId}`. `If-Match: *` only checks that the file still exists. In the Node SDK, pass `{ ifVersion: 3 }` to `update()` or `delete()`; over MCP, the `ifVersion` input of `update_media` and `delete_media`; in the CLI, `--if-version 3`.
+- To **replace** a file only at a version, send `replacesVersion` with `replaces`: a form field on `POST /media/create` or metadata on a [resumable upload](#resumable-uploads). In the Node SDK, pass `ifVersion` to `replace()`; with `@medialit/uploader`, `replacesVersion`; over MCP, the `replacesVersion` input of `upload_media`; in the CLI, `medialit upload <file> --replace <id> --if-version 3`. MediaLit checks the version when the upload starts and again when it is sealed.
+- When the file has changed, the write fails with `412 Precondition Failed`, and the body has the file's current `version`, or `null` if it was deleted: `{ "error": "…", "version": 4 }`. Fetch the file again, then decide: retry the change, keep both copies, or ask the person. The SDK throws a `PreconditionFailedError` with `version`; MCP tools return a `conflict` with the reason `version_mismatch`.
+- A move, rename or re-caption fails with `409` while a replacement of the file is being sealed, or while a delete with `If-Match` removes it. Try again once it is done.
 
 ## Upload signatures
 

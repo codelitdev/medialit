@@ -74,7 +74,10 @@ Large files are sent in chunks and retried if the connection drops.
 
 ```bash
 medialit upload photo-v2.jpg --replace <id>
+medialit upload photo-v2.jpg --replace <id> --if-version 3
 ```
+
+`--if-version <n>` replaces the file only if it is still at version `n`, its `version` in `medialit get <id> --json`. If someone changed it since, the command fails and the file keeps its content. `medialit update` and `medialit rm` take it too. See [Conditional writes](/docs/concepts#conditional-writes).
 
 `--path` and `--dir` give files a [unique path](/docs/concepts#unique-paths). `--path /photos/beach.jpg` uploads one file as `beach.jpg` in the group `/photos`; to upload several into a folder, use `--dir /photos`. Uploading to a path where a file already is fails until you delete that file. Neither can be combined with `--group`.
 
@@ -87,6 +90,7 @@ type={{
     "--dir <folder>": { type: "string", description: "Stores each file at <folder>/<file name>, as unique paths." },
     "--temp": { type: "flag", description: "Don't seal the files." },
     "--replace <id>": { type: "string", description: "Replaces that file's content with the one file given." },
+    "--if-version <n>": { type: "number", description: "With --replace: only if the file is still at that version." },
   }}
 />
 

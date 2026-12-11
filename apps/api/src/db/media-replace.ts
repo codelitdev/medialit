@@ -3,7 +3,7 @@
  * with a replacement upload's, and changing its path or caption. The media
  * keeps its ID, and with it its URLs.
  */
-import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, type AppDb } from "./client.js";
 import {
     listDerivatives,
@@ -20,6 +20,23 @@ import {
 import { media, type MediaMetadata } from "./schema/index.js";
 
 type Tx = Parameters<Parameters<AppDb["transaction"]>[0]>[0];
+
+/**
+ * A write's precondition on a media's version (issue #309): a version
+ * number the media must still have, or "*" for any version, as long as the
+ * media still exists. Undefined: no precondition.
+ */
+export type IfVersion = number | "*";
+
+/** True when a media at `version` (null: gone) meets `ifVersion`. */
+export function meetsVersion(
+    version: number | null,
+    ifVersion: IfVersion | undefined,
+): boolean {
+    if (ifVersion === undefined) return true;
+    if (version === null) return false;
+    return ifVersion === "*" || ifVersion === version;
+}
 
 /** The sealed media in the app that a replacement upload names, or null. */
 export async function findReplaceTarget(input: {
@@ -65,20 +82,28 @@ export async function isMediaBusy(
     return result.rows.length > 0;
 }
 
+/** What `claimReplaceTarget` found. `stale` carries the media's version. */
+export type TargetClaim =
+    | { status: "claimed" }
+    | { status: "busy" }
+    | { status: "stale"; version: number | null };
+
 /**
- * Claims a sealed media for one replacement seal before it writes to the
- * media's files: sets the media's `seal_claim` to the seal's `token` and
- * `sealing_until` to `claimMs` from now, unless another replacement holds an
- * unexpired claim. One replacement writes to a media's files at a time; the
- * seal renews the claim with `renewSealClaim` before each write, and
- * `commitReplace` clears it. False when another replacement holds it or the
- * media is gone.
+ * Claims a sealed media for one write to its files: a replacement seal
+ * before it copies the new content, or a conditional delete before it
+ * removes the files. Sets the media's `seal_claim` to the write's `token` and
+ * `sealing_until` to `claimMs` from now, unless another write holds an
+ * unexpired claim. One write touches a media's files at a time, and a PATCH
+ * waits for it too; the claim is renewed with `renewSealClaim` and cleared by
+ * `commitReplace` or the delete. With `ifVersion`, only a media at that
+ * version is claimed (issue #309).
  */
 export async function claimReplaceTarget(input: {
     targetRowId: string;
     token: string;
     claimMs: number;
-}): Promise<boolean> {
+    ifVersion?: IfVersion;
+}): Promise<TargetClaim> {
     const rows = await getDb()
         .update(media)
         .set({
@@ -95,10 +120,29 @@ export async function claimReplaceTarget(input: {
                     lt(media.sealingUntil, sql`now()`),
                     eq(media.sealClaim, input.token),
                 ),
+                typeof input.ifVersion === "number"
+                    ? eq(media.version, input.ifVersion)
+                    : undefined,
             ),
         )
         .returning({ id: media.id });
-    return rows.length > 0;
+    if (rows.length > 0) return { status: "claimed" };
+    const [row] = await getDb()
+        .select({ version: media.version })
+        .from(media)
+        .where(
+            and(
+                eq(media.id, input.targetRowId),
+                eq(media.temp, false),
+                eq(media.uploaded, true),
+            ),
+        )
+        .limit(1);
+    if (!row) return { status: "stale", version: null };
+    if (!meetsVersion(row.version, input.ifVersion)) {
+        return { status: "stale", version: row.version };
+    }
+    return { status: "busy" };
 }
 
 export type ReplaceContent = {
@@ -125,7 +169,9 @@ export type ReplaceCommit =
           /** Its derivatives before, now deleted; their files are next. */
           oldDerivatives: DerivativeRecord[];
       }
-    | { status: "lost" | "missing" | "target_gone" | "busy" };
+    | { status: "lost" | "missing" | "target_gone" | "busy" }
+    /** The upload named a version the media no longer has (issue #309). */
+    | { status: "stale"; version: number };
 
 /**
  * Commits a replacement upload's seal in one transaction: checks the
@@ -134,13 +180,18 @@ export type ReplaceCommit =
  * and a new content version, and drops its old derivatives. The upload's own
  * row stays, marked replaced, so a retried seal answers with the replaced
  * media; it no longer counts toward storage. `inTransaction` runs last, in
- * the same transaction, with the replaced media's row ID.
+ * the same transaction, with the replaced media's row ID and its locked row
+ * as it is before the new content (its new version is one more).
  */
 export async function commitReplace(input: {
     uploadRowId: string;
     token: string;
     content: ReplaceContent;
-    inTransaction: (tx: Tx, targetRowId: string) => Promise<void>;
+    inTransaction: (
+        tx: Tx,
+        targetRowId: string,
+        target: MediaRecord,
+    ) => Promise<void>;
 }): Promise<ReplaceCommit> {
     return await getDb().transaction(async (tx): Promise<ReplaceCommit> => {
         const [upload] = await tx
@@ -175,6 +226,13 @@ export async function commitReplace(input: {
         // written to the media's files since.
         if (target.sealClaim !== input.token) return { status: "busy" };
         if (await isMediaBusy(tx, target.id)) return { status: "busy" };
+        // Checked when the seal claimed the media; while it holds the claim
+        // nothing else can change the version, so this only guards.
+        if (
+            !meetsVersion(target.version, upload.replacesVersion ?? undefined)
+        ) {
+            return { status: "stale", version: target.version };
+        }
 
         const oldDerivatives = await listDerivatives(tx, target.id);
         await tx.execute(
@@ -193,6 +251,7 @@ export async function commitReplace(input: {
                 processingStatus: content.processingStatus,
                 processingError: content.processingError ?? null,
                 contentVersion: sql`${media.contentVersion} + 1`,
+                version: sql`${media.version} + 1`,
                 sealClaim: null,
                 sealingUntil: null,
                 updatedAt: new Date(),
@@ -231,7 +290,7 @@ export async function commitReplace(input: {
                 WHERE media_id = ${upload.id} AND status = 'queued'`,
         );
 
-        await input.inTransaction(tx, target.id);
+        await input.inTransaction(tx, target.id, mapMedia(target));
         return {
             status: "committed",
             targetRowId: target.id,
@@ -253,19 +312,26 @@ export type MediaDetailsUpdate = {
 export type MediaDetailsResult =
     | { status: "updated"; before: MediaRecord; after: MediaRecord }
     | { status: "missing" }
-    | { status: "path_taken" };
+    | { status: "path_taken" }
+    /** A replacement or a delete is writing to its files. */
+    | { status: "busy" }
+    /** It isn't at the version `ifVersion` asked for; null when gone. */
+    | { status: "stale"; version: number | null };
 
 /**
- * Changes a sealed media's group, name or caption. A media with a unique
- * path keeps it unique: 409 when another sealed media in the app is at the
- * new path, ignoring case. `inTransaction` runs in the same transaction
- * when something changed.
+ * Changes a sealed media's group, name or caption, and its version with
+ * them. A media with a unique path keeps it unique: 409 when another sealed
+ * media in the app is at the new path, ignoring case. With `ifVersion`, only
+ * a media at that version changes. Refused while a replacement or a delete
+ * holds the media. `inTransaction` runs in the same transaction when
+ * something changed.
  */
 export async function updateMediaDetails(input: {
     userId: string;
     appId: string;
     mediaId: string;
     update: MediaDetailsUpdate;
+    ifVersion?: IfVersion;
     inTransaction?: (
         tx: Tx,
         change: { before: MediaRecord; after: MediaRecord },
@@ -274,8 +340,11 @@ export async function updateMediaDetails(input: {
     try {
         return await getDb().transaction(
             async (tx): Promise<MediaDetailsResult> => {
-                const [row] = await tx
-                    .select()
+                const [found] = await tx
+                    .select({
+                        ...getTableColumns(media),
+                        held: sql<boolean>`coalesce(${media.sealingUntil} > now(), false)`,
+                    })
                     .from(media)
                     .where(
                         and(
@@ -287,7 +356,16 @@ export async function updateMediaDetails(input: {
                         ),
                     )
                     .for("update");
-                if (!row) return { status: "missing" };
+                if (!found) {
+                    return input.ifVersion === undefined
+                        ? { status: "missing" }
+                        : { status: "stale", version: null };
+                }
+                const { held, ...row } = found;
+                if (!meetsVersion(row.version, input.ifVersion)) {
+                    return { status: "stale", version: row.version };
+                }
+                if (held) return { status: "busy" };
                 const before = mapMedia(row);
                 const { update } = input;
                 const group =
@@ -323,6 +401,7 @@ export async function updateMediaDetails(input: {
                         group,
                         originalFileName,
                         caption,
+                        version: sql`${media.version} + 1`,
                         updatedAt: new Date(),
                     })
                     .where(eq(media.id, row.id))

@@ -34,10 +34,12 @@ import {
 } from "../media/media-path";
 import { findSealedMediaIdAtPath } from "@/db";
 import {
+    PreconditionFailedError,
     ReplaceRejectedError,
     ReplaceTargetGoneError,
     checkSignatureUse,
     replacesValue,
+    replacesVersionValue,
     resolveReplacement,
 } from "../media/replace";
 import { createTusUpload } from "./queries";
@@ -137,7 +139,9 @@ export const server = new Server({
                         ? 409
                         : err instanceof ReplaceTargetGoneError
                           ? 404
-                          : 403,
+                          : err instanceof PreconditionFailedError
+                            ? 412
+                            : 403,
                 body: err.message,
             };
         }
@@ -190,6 +194,20 @@ export async function handleTusUploadCreate(req: any, upload: any) {
         // A replacement upload (issue #308): refused before any bytes
         // arrive; finishing and sealing check again.
         const replaces = replacesValue(metadata.replaces);
+        // The version the replacement is based on (issue #309).
+        const replacesVersion = replacesVersionValue(metadata.replacesVersion);
+        if (replacesVersion === null) {
+            throw {
+                status_code: 400,
+                body: '"replacesVersion" must be a version, a whole number from 1',
+            };
+        }
+        if (replacesVersion !== undefined && !replaces) {
+            throw {
+                status_code: 400,
+                body: '"replacesVersion" needs "replaces"',
+            };
+        }
         try {
             checkSignatureUse(req.signatureAuth, replaces);
             if (replaces) {
@@ -199,9 +217,13 @@ export async function handleTusUploadCreate(req: any, upload: any) {
                     mediaId: replaces,
                     originalFileName: fileName,
                     signature: req.signatureAuth,
+                    replacesVersion,
                 });
             }
         } catch (err) {
+            if (err instanceof PreconditionFailedError) {
+                throw { status_code: 412, body: err.message };
+            }
             if (
                 err instanceof ReplaceRejectedError ||
                 err instanceof ReplaceTargetGoneError
@@ -252,6 +274,7 @@ export async function handleTusUploadCreate(req: any, upload: any) {
                 group: uploadFolder,
                 uniquePath,
                 replaces,
+                replacesVersion,
             },
             signature: req.signature,
         });

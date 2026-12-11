@@ -5,7 +5,9 @@
  */
 import {
     findReplaceTarget,
+    meetsVersion,
     updateMediaDetails,
+    type IfVersion,
     type MediaDetailsUpdate,
     type MediaRecord,
 } from "@/db";
@@ -22,7 +24,11 @@ import {
     normalizeFileName,
     uniqueLocation,
 } from "./media-path";
-import { extensionOf } from "./replace";
+import {
+    extensionOf,
+    MediaBusyError,
+    PreconditionFailedError,
+} from "./replace";
 
 export class MediaNotFoundError extends Error {
     readonly status = 404;
@@ -96,17 +102,23 @@ export function planUpdate(
 
 /**
  * Updates a sealed media's path or caption and queues `media.updated` with
- * the change. Throws `MediaNotFoundError` (404), `InvalidPathError` (400)
- * or `PathTakenError` (409).
+ * the change. With `ifVersion`, only a media still at that version changes
+ * (issue #309). Throws `MediaNotFoundError` (404), `InvalidPathError` (400),
+ * `PathTakenError` or `MediaBusyError` (409), or `PreconditionFailedError`
+ * (412).
  */
 export async function updateMedia(input: {
     userId: string;
     appId: string;
     mediaId: string;
     update: MediaUpdateInput;
+    ifVersion?: IfVersion;
 }): Promise<MediaRecord> {
-    const { userId, appId, mediaId } = input;
+    const { userId, appId, mediaId, ifVersion } = input;
     const media = await findReplaceTarget({ userId, appId, mediaId });
+    if (!meetsVersion(media?.version ?? null, ifVersion)) {
+        throw new PreconditionFailedError(mediaId, media?.version ?? null);
+    }
     if (!media) throw new MediaNotFoundError(mediaId);
     const update = planUpdate(media, input.update);
     let changed: MediaUpdateField[] = [];
@@ -115,6 +127,7 @@ export async function updateMedia(input: {
         appId,
         mediaId,
         update,
+        ifVersion,
         inTransaction: async (tx, { before, after }) => {
             changed = changedFields(before, after);
             await queueMediaUpdatedWebhooks(tx, {
@@ -124,6 +137,10 @@ export async function updateMedia(input: {
         },
     });
     if (result.status === "missing") throw new MediaNotFoundError(mediaId);
+    if (result.status === "stale") {
+        throw new PreconditionFailedError(mediaId, result.version);
+    }
+    if (result.status === "busy") throw new MediaBusyError(mediaId);
     if (result.status === "path_taken") {
         throw new PathTakenError(
             joinPath(

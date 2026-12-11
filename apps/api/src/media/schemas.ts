@@ -27,6 +27,16 @@ export const uploadMediaSchema = Joi.object({
         .description(
             "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access; the new file must have the same extension.",
         ),
+    replacesVersion: Joi.string()
+        .pattern(/^[1-9][0-9]{0,8}$/)
+        .optional()
+        .messages({
+            "string.pattern.base":
+                '"replacesVersion" must be a version, a whole number from 1',
+        })
+        .description(
+            "With `replaces`: the file's `version` this replacement is based on. The upload fails with 412 if the file has changed since, and so does the seal if it changes while the upload runs.",
+        ),
 });
 
 /** `PATCH /media/:mediaId` (issue #308): the fields to change. */
@@ -112,6 +122,9 @@ export interface MediaResponse {
     sha256: string | null;
     /** The file holds a unique path: group + originalFileName. */
     uniquePath: boolean;
+    /** Goes up by one on each change a client makes; send it back in
+     * If-Match to make a write conditional (issue #309). */
+    version: number;
     access: AccessControl;
     file: string;
     thumbnail: string;
@@ -133,6 +146,7 @@ export interface MediaListItemResponse {
     size: number;
     sha256: string | null;
     uniquePath: boolean;
+    version: number;
     access: AccessControl;
     thumbnail: string;
     caption?: string;
@@ -156,6 +170,13 @@ export const mediaResponseSchema = Joi.object<MediaResponse>({
         .required()
         .description(
             "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case.",
+        ),
+    version: Joi.number()
+        .integer()
+        .min(1)
+        .required()
+        .description(
+            "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since.",
         ),
     access: Joi.string().valid("public", "private").required(),
     file: Joi.string().uri().required(),
@@ -224,6 +245,13 @@ export const mediaListItemResponseSchema = Joi.object<MediaListItemResponse>({
         .required()
         .description(
             "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case.",
+        ),
+    version: Joi.number()
+        .integer()
+        .min(1)
+        .required()
+        .description(
+            "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since.",
         ),
     access: Joi.string().valid("public", "private").required(),
     thumbnail: Joi.string().uri().optional().allow(""),

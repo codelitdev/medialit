@@ -150,6 +150,11 @@ export const media = pgTable(
          * file's content (issue #308). The `media.hash` job stores a hash
          * only for the content version it read. */
         contentVersion: integer("content_version").notNull().default(0),
+        /** The version clients see (issue #309): goes up by one on each
+         * change they make, a content replace or a new group, name or
+         * caption. Writes can require it with If-Match; server-side work
+         * such as hashing or processing leaves it alone. */
+        version: integer("version").notNull().default(1),
         /** The upload asked for a unique path (issue #306): its group is a
          * normalized folder such as `/photos/2026`, and no other sealed
          * media in the app sits at the same group and originalFileName,
@@ -165,14 +170,18 @@ export const media = pgTable(
         /** For a replacement upload (issue #308): the public ID of the
          * sealed media in the same app whose content it replaces at seal. */
         replacesMediaId: text("replaces_media_id"),
+        /** For a replacement upload: the version the media it replaces
+         * must still have when it is sealed (issue #309). Null: any. */
+        replacesVersion: integer("replaces_version"),
         /** When this replacement upload's content went to the media it
          * replaces. The temp row stays until it expires, so a seal retried
          * after it committed still answers with the replaced media. */
         replacedAt: timestamp("replaced_at", { withTimezone: true }),
-        /** The token of the seal that holds this media, and when its claim
-         * expires. Set only while a seal is converting and copying: on a
-         * temp media, by its own seal; on a sealed media, by the seal of a
-         * replacement upload writing to its files. */
+        /** The token of the write that holds this media, and when its claim
+         * expires. On a temp media, set by its own seal while it converts
+         * and copies. On a sealed media, set by a replacement upload's seal
+         * writing to its files, or by a conditional delete removing them;
+         * meanwhile other changes to it are refused. */
         sealClaim: text("seal_claim"),
         sealingUntil: timestamp("sealing_until", { withTimezone: true }),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull(),

@@ -278,6 +278,43 @@ describe("uploadFile", () => {
         );
     });
 
+    test("sends replacesVersion, and fails at once on a stale version", async () => {
+        const stale = "The media m1 has changed: it is at version 3";
+        server.rejectCreate = { status: 412, body: stale };
+        await assert.rejects(
+            uploadFile(fileOf("hello"), {
+                ...signature(),
+                fileName: "hello.txt",
+                replaces: "m1",
+                replacesVersion: 2,
+                retryDelays: [0, 0, 0],
+                resume: false,
+            }),
+            (err: unknown) =>
+                err instanceof MediaLitUploadError &&
+                err.status === 412 &&
+                err.message === stale,
+        );
+        const creates = server.requests.filter((r) => r.method === "POST");
+        assert.strictEqual(creates.length, 1);
+        assert.strictEqual(
+            decodeMetadata(creates[0].headers["upload-metadata"])
+                .replacesVersion,
+            "2",
+        );
+    });
+
+    test("refuses replacesVersion without replaces", async () => {
+        await assert.rejects(
+            uploadFile(fileOf("hello"), {
+                ...signature(),
+                fileName: "hello.txt",
+                replacesVersion: 2,
+            }),
+            /needs replaces/,
+        );
+    });
+
     test("rejects with MediaLit's message when it refuses the upload", async () => {
         server.rejectCreate = { status: 403, body: "File size exceeds limit" };
         await assert.rejects(

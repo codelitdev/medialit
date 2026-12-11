@@ -166,13 +166,14 @@ Lists media files with pagination and filtering options.
 
 - Promise resolving to an array of media objects
 
-### `delete(mediaId: string): Promise<void>`
+### `delete(mediaId: string, condition?: { ifVersion?: number | "*" }): Promise<void>`
 
 Deletes a media file.
 
 #### Parameters:
 
 - `mediaId`: ID of the media to delete
+- `condition.ifVersion` (optional): delete only if the file is still at this `version`. Otherwise it throws a `PreconditionFailedError` with the current `version`. `update()` and `replace()` take `ifVersion` too.
 
 ### `getCount(): Promise<number>`
 

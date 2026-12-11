@@ -1025,14 +1025,21 @@
                         }
                     },
                     "409": {
-                        "description": "Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case)",
+                        "description": "Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.",
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/ErrorResponse"
-                                },
-                                "example": {
-                                    "error": "Conflict"
+                                    "$ref": "#/components/schemas/PathTaken"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "Sent with replacesVersion, and the file to replace is no longer at that version",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
                                 }
                             }
                         }
@@ -1094,6 +1101,10 @@
                                     "replaces": {
                                         "type": "string",
                                         "description": "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file."
+                                    },
+                                    "replacesVersion": {
+                                        "type": "string",
+                                        "description": "With replaces: replace the file only if it is still at this version, checked now and again at seal. Fails with 412 otherwise."
                                     }
                                 },
                                 "required": ["file"]
@@ -1264,7 +1275,7 @@
                 ],
                 "responses": {
                     "200": {
-                        "description": "Media details retrieved successfully",
+                        "description": "Media details retrieved successfully. The ETag header is the version, such as \"3\".",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1605,7 +1616,7 @@
                         }
                     },
                     "409": {
-                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.",
+                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case), named in existing; or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1613,6 +1624,16 @@
                                 },
                                 "example": {
                                     "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "The media was uploaded with replacesVersion, and the file it replaces is no longer at that version. The media stays temporary.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
                                 }
                             }
                         }
@@ -1699,7 +1720,7 @@
             "patch": {
                 "tags": ["Media"],
                 "summary": "Update Media",
-                "description": "Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId.",
+                "description": "Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId. A change goes up the version by one.",
                 "parameters": [
                     {
                         "name": "mediaId",
@@ -1709,6 +1730,15 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "if-match",
+                        "in": "header",
+                        "description": "Only change it if the file is still at this version: its version field, or the ETag of Get Media Details, as in '3'. An asterisk only checks that the file exists.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": false
                     }
                 ],
                 "responses": {
@@ -1765,7 +1795,7 @@
                         }
                     },
                     "409": {
-                        "description": "The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case)",
+                        "description": "The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case); or a replacement or a conditional delete of the file is in progress",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1773,6 +1803,16 @@
                                 },
                                 "example": {
                                     "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "Sent with If-Match, and the file is no longer at that version, or is gone",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
                                 }
                             }
                         }
@@ -1830,6 +1870,15 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "name": "if-match",
+                        "in": "header",
+                        "description": "Only delete it if the file is still at this version: its version field, or the ETag of Get Media Details, as in '3'. An asterisk only checks that the file exists.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": false
                     }
                 ],
                 "responses": {
@@ -1850,15 +1899,14 @@
                         }
                     },
                     "400": {
-                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "description": "An If-Match that is not a version or an asterisk, or more than one credential was sent, for example both a Bearer token and an API key",
                         "content": {
                             "application/json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/ErrorResponse"
                                 },
                                 "example": {
-                                    "error": "credential_ambiguous",
-                                    "error_description": "Exactly one credential mechanism is allowed."
+                                    "error": "Bad Request"
                                 }
                             }
                         }
@@ -1878,6 +1926,29 @@
                     },
                     "403": {
                         "description": "Forbidden"
+                    },
+                    "409": {
+                        "description": "A replacement of the file is being sealed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "Sent with If-Match, and the file is no longer at that version, or is gone",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
+                                }
+                            }
+                        }
                     },
                     "500": {
                         "description": "Internal Server Error",
@@ -1949,6 +2020,11 @@
                     "uniquePath": {
                         "type": "boolean",
                         "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                    },
+                    "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
                     },
                     "access": {
                         "type": "string",
@@ -2100,6 +2176,7 @@
                     "size",
                     "sha256",
                     "uniquePath",
+                    "version",
                     "access",
                     "file",
                     "processing",
@@ -2133,6 +2210,11 @@
                         "type": "boolean",
                         "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
                     },
+                    "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                    },
                     "access": {
                         "type": "string",
                         "enum": ["public", "private"]
@@ -2158,6 +2240,7 @@
                     "size",
                     "sha256",
                     "uniquePath",
+                    "version",
                     "access",
                     "createdAt"
                 ],
@@ -2247,6 +2330,11 @@
                         "type": "string",
                         "maxLength": 64,
                         "description": "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access; the new file must have the same extension."
+                    },
+                    "replacesVersion": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]{0,8}$",
+                        "description": "With `replaces`: the file's `version` this replacement is based on. The upload fails with 412 if the file has changed since, and so does the seal if it changes while the upload runs."
                     }
                 },
                 "additionalProperties": false
@@ -2368,6 +2456,11 @@
                                             "type": "boolean",
                                             "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
                                         },
+                                        "version": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                                        },
                                         "access": {
                                             "type": "string",
                                             "enum": ["public", "private"]
@@ -2397,6 +2490,7 @@
                                         "size",
                                         "sha256",
                                         "uniquePath",
+                                        "version",
                                         "access",
                                         "createdAt",
                                         "updatedAt"
@@ -2745,6 +2839,47 @@
                 },
                 "required": ["error"],
                 "additionalProperties": false
+            },
+            "PreconditionFailed": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "The file's version now; null when it no longer exists",
+                        "example": 4
+                    }
+                },
+                "required": ["error", "version"]
+            },
+            "PathTaken": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "string"
+                    },
+                    "existing": {
+                        "type": "object",
+                        "description": "The sealed file at the path, when it can be found",
+                        "properties": {
+                            "mediaId": {
+                                "type": "string"
+                            },
+                            "version": {
+                                "type": "integer"
+                            },
+                            "sha256": {
+                                "type": "string",
+                                "nullable": true
+                            }
+                        },
+                        "required": ["mediaId", "version", "sha256"]
+                    }
+                },
+                "required": ["error"]
             }
         }
     }

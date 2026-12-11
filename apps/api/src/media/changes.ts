@@ -69,6 +69,7 @@ export type MediaChangeResponse =
               size: number;
               sha256: string | null;
               uniquePath: boolean;
+              version: number;
               access: AccessControl;
               thumbnail: string;
               caption?: string;
@@ -105,6 +106,7 @@ function toResponse(change: MediaChange): MediaChangeResponse {
             size: media.size,
             sha256: media.sha256,
             uniquePath: media.uniquePath,
+            version: media.version,
             access:
                 media.accessControl === Constants.AccessControl.PRIVATE
                     ? Constants.AccessControl.PRIVATE

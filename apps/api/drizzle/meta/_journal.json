@@ -162,6 +162,20 @@
       "when": 1796972126272,
       "tag": "0022_media_content_version",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796979842343,
+      "tag": "0023_media_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796982018545,
+      "tag": "0024_media_feed_version",
+      "breakpoints": true
     }
   ]
 }
