@@ -52,6 +52,10 @@
           {
             "label": "Privacy",
             "href": "/privacy"
+          },
+          {
+            "label": "DPA",
+            "href": "/dpa"
           }
         ]
       },
