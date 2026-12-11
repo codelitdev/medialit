@@ -37,12 +37,21 @@ import {
 } from "./changes";
 import {
     MediaBusyError,
+    PreconditionFailedError,
     ReplaceRejectedError,
     ReplaceTargetGoneError,
     checkSignatureUse,
     replacesValue,
+    replacesVersionValue,
     resolveReplacement,
 } from "./replace";
+import {
+    InvalidIfMatchError,
+    parseIfMatch,
+    pathTakenBody,
+    preconditionFailedBody,
+    versionETag,
+} from "./preconditions";
 import {
     InvalidPathError,
     PathTakenError,
@@ -54,13 +63,15 @@ import {
 function validateUploadOptions(
     fields: Record<string, string>,
 ): Joi.ValidationResult {
-    const { caption, access, group, uniquePath, replaces } = fields;
+    const { caption, access, group, uniquePath, replaces, replacesVersion } =
+        fields;
     return uploadMediaSchema.validate({
         caption,
         access,
         group,
         uniquePath,
         replaces,
+        replacesVersion,
     });
 }
 
@@ -129,8 +140,17 @@ export async function uploadMedia(
         return res.status(400).json({ error: invalid });
     }
 
-    // A replacement upload (issue #308), checked before the file is kept.
+    // A replacement upload (issue #308), checked before the file is kept,
+    // with the version it is based on (issue #309).
     const replacesId = replacesValue(received.fields.replaces);
+    const replacesVersion =
+        replacesVersionValue(received.fields.replacesVersion) ?? undefined;
+    if (replacesVersion !== undefined && !replacesId) {
+        await abandonUpload(received);
+        return res
+            .status(400)
+            .json({ error: '"replacesVersion" needs "replaces"' });
+    }
     let replaces: MediaRecord | undefined;
     try {
         checkSignatureUse(req.signatureAuth, replacesId);
@@ -141,10 +161,14 @@ export async function uploadMedia(
                 mediaId: replacesId,
                 originalFileName: received.originalFileName,
                 signature: req.signatureAuth,
+                replacesVersion,
             });
         }
     } catch (err: any) {
         await abandonUpload(received);
+        if (err instanceof PreconditionFailedError) {
+            return res.status(412).json(preconditionFailedBody(err));
+        }
         if (
             err instanceof ReplaceRejectedError ||
             err instanceof ReplaceTargetGoneError
@@ -175,6 +199,7 @@ export async function uploadMedia(
                 ? {
                       mediaId: replaces.mediaId,
                       accessControl: replaces.accessControl,
+                      version: replacesVersion,
                   }
                 : undefined,
         });
@@ -191,7 +216,7 @@ export async function uploadMedia(
             return res.status(403).json({ error: err.message });
         }
         if (err instanceof PathTakenError) {
-            return res.status(409).json({ error: err.message });
+            return res.status(409).json(await pathTakenBody(err, appId));
         }
         logger.error({ err, ...logContext(req) }, err.message);
         return res.status(500).json({ error: err.message });
@@ -312,6 +337,8 @@ export async function getMediaDetails(req: any, res: any) {
             return res.status(404).json({ error: NOT_FOUND });
         }
 
+        // The version, for If-Match on a later write (issue #309).
+        res.set("ETag", versionETag(media.version));
         return res.status(200).json(media);
     } catch (err: any) {
         logger.error({ err, ...logContext(req) }, err.message);
@@ -327,10 +354,20 @@ export async function deleteMedia(req: any, res: any) {
             userId: req.user.id,
             appId: req.appId,
             mediaId,
+            ifVersion: parseIfMatch(req.headers["if-match"]),
         });
 
         return res.status(200).json({ message: SUCCESS });
     } catch (err: any) {
+        if (err instanceof InvalidIfMatchError) {
+            return res.status(400).json({ error: err.message });
+        }
+        if (err instanceof PreconditionFailedError) {
+            return res.status(412).json(preconditionFailedBody(err));
+        }
+        if (err instanceof MediaBusyError) {
+            return res.status(409).json({ error: err.message });
+        }
         logger.error({ err, ...logContext(req) }, err.message);
         return res.status(500).json({ error: err.message });
     }
@@ -351,6 +388,7 @@ export async function updateMedia(req: any, res: any) {
             appId: req.appId,
             mediaId,
             update: value,
+            ifVersion: parseIfMatch(req.headers["if-match"]),
         });
         const media = await mediaService.getMediaDetails({
             userId: req.user.id,
@@ -359,10 +397,17 @@ export async function updateMedia(req: any, res: any) {
         });
         return res.status(200).json(media);
     } catch (err: any) {
+        if (err instanceof PreconditionFailedError) {
+            return res.status(412).json(preconditionFailedBody(err));
+        }
+        if (err instanceof PathTakenError) {
+            return res.status(409).json(await pathTakenBody(err, req.appId));
+        }
         if (
             err instanceof MediaNotFoundError ||
             err instanceof InvalidPathError ||
-            err instanceof PathTakenError
+            err instanceof InvalidIfMatchError ||
+            err instanceof MediaBusyError
         ) {
             return res.status(err.status).json({ error: err.message });
         }
@@ -386,6 +431,8 @@ export function sealErrorStatus(err: { message?: string }): number {
     // replaced by another upload.
     if (err instanceof ReplaceTargetGoneError) return 404;
     if (err instanceof MediaBusyError) return 409;
+    // The replaced media changed since the version the upload named.
+    if (err instanceof PreconditionFailedError) return 412;
     return 500;
 }
 
@@ -412,6 +459,12 @@ export async function sealMedia(req: any, res: any) {
             logger.error({ err, ...logContext(req) }, err.message);
         }
         if (statusCode === 503) res.set("Retry-After", "1");
+        if (err instanceof PreconditionFailedError) {
+            return res.status(412).json(preconditionFailedBody(err));
+        }
+        if (err instanceof PathTakenError) {
+            return res.status(409).json(await pathTakenBody(err, req.appId));
+        }
         return res.status(statusCode).json({ error: err.message });
     }
 }

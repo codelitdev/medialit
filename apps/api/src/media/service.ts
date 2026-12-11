@@ -20,11 +20,24 @@ import {
     getMediaCount,
     getPaginatedMedia,
 } from "./queries";
-import { getDb, listDerivativesByMediaId, listMediaRecordsByIds } from "@/db";
+import {
+    claimReplaceTarget,
+    getDb,
+    listDerivativesByMediaId,
+    listMediaRecordsByIds,
+    meetsVersion,
+    releaseSealClaim,
+    type IfVersion,
+} from "@/db";
+import { randomBytes } from "node:crypto";
 import type { ProcessingStatus } from "../db/schema";
 import { deleteMediaFolders, derivativesResponse } from "./derivatives";
 import { sealStoredMedia } from "./seal";
-import { resolveReplacement } from "./replace";
+import {
+    MediaBusyError,
+    PreconditionFailedError,
+    resolveReplacement,
+} from "./replace";
 import {
     abandonUpload,
     finalizeStoredUpload,
@@ -59,6 +72,9 @@ interface UploadProps {
     /** A replacement upload (issue #308): the media whose content it
      * replaces at seal. Checked before the file is stored. */
     replaces?: string;
+    /** With `replaces`: the version that media must still have (issue
+     * #309). */
+    replacesVersion?: number;
 }
 
 /* Stores a file held in memory and finishes it like any other upload. */
@@ -74,6 +90,7 @@ async function upload({
     signature,
     uniquePath,
     replaces,
+    replacesVersion,
 }: UploadProps): Promise<string> {
     const replaced = replaces
         ? await resolveReplacement({
@@ -81,6 +98,7 @@ async function upload({
               appId,
               mediaId: replaces,
               originalFileName: fileName,
+              replacesVersion,
           })
         : undefined;
     const target = newUploadTarget(fileName);
@@ -119,6 +137,7 @@ async function upload({
             ? {
                   mediaId: replaced.mediaId,
                   accessControl: replaced.accessControl,
+                  version: replacesVersion,
               }
             : undefined,
     });
@@ -131,6 +150,7 @@ type MappedMedia = Partial<
     thumbnail: string;
     sha256: string | null;
     uniquePath: boolean;
+    version: number;
     createdAt: Date;
 };
 
@@ -168,6 +188,7 @@ async function getPage({
             size: media.size,
             sha256: media.sha256,
             uniquePath: media.uniquePath,
+            version: media.version ?? 1,
             access:
                 media.accessControl === Constants.AccessControl.PRIVATE
                     ? Constants.AccessControl.PRIVATE
@@ -247,6 +268,7 @@ async function getMediaResponse(
         processingError?: string;
         sha256?: string | null;
         uniquePath?: boolean;
+        version?: number;
     };
     const derivativeRows = await listDerivativesByMediaId(
         getDb(),
@@ -260,6 +282,7 @@ async function getMediaResponse(
         size: media.size,
         sha256: record.sha256 ?? null,
         uniquePath: record.uniquePath ?? false,
+        version: record.version ?? 1,
         access:
             media.accessControl === Constants.AccessControl.PRIVATE
                 ? Constants.AccessControl.PRIVATE
@@ -340,16 +363,56 @@ async function removeStoredFiles(media: MediaWithUserId): Promise<void> {
     await deleteMediaFolders(media.mediaId);
 }
 
+/** How long a conditional delete holds a media while it removes its files.
+ * A delete that dies frees it when this runs out. */
+const DELETE_CLAIM_MS = 5 * 60 * 1000;
+
+/* Deletes a media and its files. With `ifVersion` (issue #309), only a media
+   still at that version: it is claimed first, so no PATCH or replacement
+   changes it while its files go, and a stale or missing one throws
+   `PreconditionFailedError` (412). */
 async function deleteMedia({
     userId,
     appId,
     mediaId,
+    ifVersion,
 }: {
     userId: string;
     appId: string;
     mediaId: string;
+    ifVersion?: IfVersion;
 }): Promise<void> {
     const media = await getMedia({ userId, appId, mediaId });
+    if (ifVersion !== undefined) {
+        if (!media || !meetsVersion(media.version, ifVersion)) {
+            throw new PreconditionFailedError(mediaId, media?.version ?? null);
+        }
+        if (!media.temp) {
+            const token = randomBytes(16).toString("hex");
+            const claim = await claimReplaceTarget({
+                targetRowId: media.id,
+                token,
+                claimMs: DELETE_CLAIM_MS,
+                ifVersion,
+            });
+            if (claim.status === "stale") {
+                throw new PreconditionFailedError(mediaId, claim.version);
+            }
+            if (claim.status === "busy") throw new MediaBusyError(mediaId);
+            try {
+                await mediaService.removeStoredFiles(media);
+            } catch (err) {
+                await releaseSealClaim({ mediaRowId: media.id, token }).catch(
+                    () => {},
+                );
+                throw err;
+            }
+            await deleteMediaQuery(userId, mediaId);
+            await sweepAfterDelete(media);
+            reportDeleted(media, appId);
+            return;
+        }
+    }
     if (!media) return;
 
     await mediaService.removeStoredFiles(media);

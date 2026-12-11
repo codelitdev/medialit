@@ -42,6 +42,7 @@ export default async function finalizeUpload(
                   appId,
                   mediaId: metadata.replaces,
                   originalFileName: metadata.fileName,
+                  replacesVersion: metadata.replacesVersion,
               }).catch(async (err) => {
                   await abandonUpload(target);
                   throw err;
@@ -64,6 +65,7 @@ export default async function finalizeUpload(
                 ? {
                       mediaId: replaces.mediaId,
                       accessControl: replaces.accessControl,
+                      version: metadata.replacesVersion,
                   }
                 : undefined,
         });

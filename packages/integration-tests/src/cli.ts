@@ -595,6 +595,32 @@ export async function runCliIntegrationTests(
             "PASS upload --replace keeps the ID and path; bad uses are refused",
         );
 
+        // Conditional writes (issue #309).
+        assert.equal(replacedMedia.version, 2);
+        await fails(
+            ["upload", nextPath, "--replace", replaceId, "--if-version", "1"],
+            /changed: .* version 2/,
+        );
+        await fails(
+            ["upload", nextPath, "--if-version", "2"],
+            /--if-version applies to/,
+        );
+        const [conditional] = (await json([
+            "upload",
+            nextPath,
+            "--replace",
+            replaceId,
+            "--if-version",
+            "2",
+        ])) as JsonObject[];
+        assert.equal(conditional.mediaId, replaceId);
+        assert.equal(conditional.version, 3);
+        await fails(
+            ["update", "--caption", "x", "--if-version", "2", "--", replaceId],
+            /changed: .* version 3/,
+        );
+        log("PASS --if-version replaces only the version given");
+
         const updated = object(
             await json([
                 "update",
@@ -620,10 +646,16 @@ export async function runCliIntegrationTests(
             ["update", "--name", "Final.jpg", "--", replaceId],
             /extension/,
         );
-        await json(withId("rm", replaceId));
+        await fails(
+            ["rm", "--if-version", "4", "--", replaceId],
+            /changed: .* version 5/,
+        );
+        await json(["rm", "--if-version", "5", "--", replaceId]);
         pending.delete(replaceId);
         await checkTotals(0, 0);
-        log("PASS update moves, renames and re-captions a file");
+        log(
+            "PASS update moves, renames and re-captions a file; rm --if-version",
+        );
 
         await fails(["webhooks"], /Usage: medialit webhooks/);
         await fails(["webhooks", "frobnicate"], /Unknown webhooks command/);

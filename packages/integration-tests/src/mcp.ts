@@ -667,10 +667,18 @@ export async function runMcpIntegrationTests(
             confirm: true,
         });
         assert.equal(pathedSealed.uniquePath, true);
-        assert.deepEqual(
-            toolErrorOf(await uploadAt(folder.toLowerCase(), "a.PNG")),
-            { code: "conflict", reason: "path_taken" },
+        const takenResult = await uploadAt(folder.toLowerCase(), "a.PNG");
+        assert.deepEqual(toolErrorOf(takenResult), {
+            code: "conflict",
+            reason: "path_taken",
+        });
+        // The conflict names the file at the path (issue #309).
+        const takenDetails = object(
+            object(takenResult.structuredContent, "tool error").details,
+            "details",
         );
+        assert.equal(takenDetails.existingMediaId, pathedId);
+        assert.equal(takenDetails.existingVersion, 1);
         assert.deepEqual(toolErrorOf(await uploadAt(folder, "bad?.png")), {
             code: "validation_failed",
             reason: "invalid_path",
@@ -782,13 +790,63 @@ export async function runMcpIntegrationTests(
         text(scoped.signature, "signature");
         log("PASS upload_media with replaces keeps the ID and path");
 
+        // Conditional writes (issue #309).
+        assert.equal(swapped.version, 2);
+        const versionError = (result: JsonObject) => {
+            assert.deepEqual(toolErrorOf(result), {
+                code: "conflict",
+                reason: "version_mismatch",
+            });
+            return object(
+                object(result.structuredContent, "tool error").details,
+                "details",
+            ).version;
+        };
+        assert.equal(
+            versionError(
+                await client.callToolResult("upload_media", {
+                    fileBase64: nextPng.toString("base64"),
+                    fileName: "next.png",
+                    mimeType: "image/png",
+                    replaces: swapId,
+                    replacesVersion: 1,
+                }),
+            ),
+            2,
+        );
+        assert.equal(
+            versionError(
+                await client.callToolResult("update_media", {
+                    mediaId: swapId,
+                    caption: "x",
+                    ifVersion: 1,
+                }),
+            ),
+            2,
+        );
+        assert.equal(
+            versionError(
+                await client.callToolResult("delete_media", {
+                    mediaId: swapId,
+                    confirm: true,
+                    ifVersion: 1,
+                }),
+            ),
+            2,
+        );
+        log(
+            "PASS upload_media, update_media and delete_media refuse a stale version",
+        );
+
         const moved = await client.callTool("update_media", {
             mediaId: swapId,
             group: `${swapFolder}/Moved`,
             name: "Renamed.png",
             caption: "moved",
+            ifVersion: 2,
         });
         assert.equal(moved.mediaId, swapId);
+        assert.equal(moved.version, 3);
         assert.equal(moved.group, `${swapFolder}/Moved`);
         assert.equal(moved.originalFileName, "Renamed.png");
         assert.equal(moved.caption, "moved");
@@ -821,6 +879,7 @@ export async function runMcpIntegrationTests(
         await client.callTool("delete_media", {
             mediaId: swapId,
             confirm: true,
+            ifVersion: 3,
         });
         pending.delete(swapId);
         await checkTotals(0, 0);

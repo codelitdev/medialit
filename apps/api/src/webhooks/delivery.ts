@@ -161,6 +161,8 @@ export type MediaUpdatedData = {
         mimeType: string;
         size: number;
         sha256: string | null;
+        /** The media's version after this change (issue #309). */
+        version: number;
     };
 };
 
@@ -181,6 +183,7 @@ export async function queueMediaUpdatedWebhooks(
             mimeType: string;
             size: number;
             sha256: string | null;
+            version: number;
         };
         changed: MediaUpdateField[];
     },
@@ -201,6 +204,7 @@ export async function queueMediaUpdatedWebhooks(
             mimeType: media.mimeType,
             size: media.size,
             sha256: media.sha256,
+            version: media.version,
         },
     };
     await queueDeliveries(db, endpoints, type, media, data);

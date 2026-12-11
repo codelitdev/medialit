@@ -15,6 +15,10 @@ export interface Media {
      * same group and originalFileName, ignoring case. Missing on older
      * servers. */
     uniquePath?: boolean;
+    /** Goes up by one on each change a client makes: a content replace or
+     * a new group, name or caption. Send it back to make a write
+     * conditional. Missing on older servers. */
+    version?: number;
     thumbnailGenerated: boolean;
     accessControl: AccessControl;
     group?: string;

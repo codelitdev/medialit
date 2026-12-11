@@ -4,7 +4,7 @@
  * its ID, URLs, path, caption and access.
  */
 import path from "node:path";
-import { findReplaceTarget, type MediaRecord } from "@/db";
+import { findReplaceTarget, meetsVersion, type MediaRecord } from "@/db";
 
 /** The media to replace isn't a sealed media in the app. */
 export class ReplaceTargetGoneError extends Error {
@@ -25,6 +25,23 @@ export class MediaBusyError extends Error {
     }
 }
 
+/** A write named a version the media no longer has (issue #309). Carries
+ * the media's current version, or null when it is gone. */
+export class PreconditionFailedError extends Error {
+    readonly status = 412;
+    constructor(
+        mediaId: string,
+        readonly version: number | null,
+    ) {
+        super(
+            version === null
+                ? `The media no longer exists: ${mediaId}.`
+                : `The media changed: ${mediaId} is at version ${version}. Fetch it again before changing it.`,
+        );
+        this.name = "PreconditionFailedError";
+    }
+}
+
 /** The replacement can't be used for this media. */
 export class ReplaceRejectedError extends Error {
     constructor(
@@ -38,6 +55,19 @@ export class ReplaceRejectedError extends Error {
 /** A file name's extension, lowercase, without the dot; "" without one. */
 export function extensionOf(fileName: string): string {
     return path.extname(fileName).replace(".", "").toLowerCase();
+}
+
+/**
+ * The version a form field or tus metadata carries in `replacesVersion`:
+ * undefined when absent, null when it isn't a positive whole number.
+ */
+export function replacesVersionValue(
+    value: unknown,
+): number | null | undefined {
+    if (value === undefined || value === null || value === "") return undefined;
+    const text = String(value).trim();
+    if (!/^[1-9][0-9]{0,8}$/.test(text)) return null;
+    return Number(text);
 }
 
 /** True for a value a form field or tus metadata may carry for `replaces`. */
@@ -54,6 +84,10 @@ export function replacesValue(value: unknown): string | undefined {
  *
  * `signature` is the upload's signature, when it came with one: only a
  * signature minted with `replaces` set to this media can replace it.
+ *
+ * `replacesVersion` is the version the media must have (issue #309); a
+ * stale one throws `PreconditionFailedError` (412) before any bytes are
+ * kept. Seal checks it again.
  */
 export async function resolveReplacement(input: {
     userId: string;
@@ -61,6 +95,7 @@ export async function resolveReplacement(input: {
     mediaId: string;
     originalFileName: string;
     signature?: { replacesMediaId?: string };
+    replacesVersion?: number;
 }): Promise<MediaRecord> {
     if (input.signature && input.signature.replacesMediaId !== input.mediaId) {
         throw new ReplaceRejectedError(
@@ -74,6 +109,9 @@ export async function resolveReplacement(input: {
         mediaId: input.mediaId,
     });
     if (!target) throw new ReplaceTargetGoneError(input.mediaId);
+    if (!meetsVersion(target.version, input.replacesVersion)) {
+        throw new PreconditionFailedError(input.mediaId, target.version);
+    }
     const expected = extensionOf(target.originalFileName);
     const given = extensionOf(input.originalFileName);
     if (expected !== given) {

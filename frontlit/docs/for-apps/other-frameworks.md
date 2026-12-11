@@ -174,6 +174,7 @@ type={{
     fileName: { type: "string", description: "Required for a Blob that is not a File." },
     uniquePath: { type: "boolean", description: "Keeps the file at a unique path: the signature's group is its folder. A taken path fails with a 409 MediaLitUploadError; see [Unique paths](/docs/concepts#unique-paths)." },
     replaces: { type: "string", description: "The mediaId of a sealed file whose content this upload replaces when it is sealed. The signature must be created with replaces set to the same ID; see [Update files in place](/docs/concepts#update-files-in-place)." },
+    replacesVersion: { type: "number", description: "With replaces: replace only if the file is still at this version. Otherwise the upload fails with a 412 MediaLitUploadError; see [Conditional writes](/docs/concepts#conditional-writes)." },
     chunkSize: { type: "number", description: "Bytes per request. Defaults to 48 MiB, so big files go up in short, resumable requests." },
     retryDelays: { type: "number[]", default: "[0, 3000, 5000, 10000]", description: "Milliseconds to wait before each retry." },
     resume: { type: "boolean", default: "true", description: "Continue an interrupted upload of the same file." },

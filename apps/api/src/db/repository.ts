@@ -128,8 +128,13 @@ export type MediaRecord = {
     /** A replacement upload (issue #308): the media whose content it
      * replaces at seal. */
     replacesMediaId?: string;
+    /** For a replacement upload: the version the replaced media must still
+     * have at seal (issue #309). */
+    replacesVersion?: number;
     /** Set once a replacement upload's content went to that media. */
     replacedAt?: Date;
+    /** Goes up by one on each change a client makes (issue #309). */
+    version: number;
     createdAt: Date;
     updatedAt: Date;
 };
@@ -190,6 +195,8 @@ export type TusMetadata = {
     uniquePath?: boolean;
     /** A replacement upload: the media whose content it replaces. */
     replaces?: string;
+    /** With `replaces`: the version that media must still have. */
+    replacesVersion?: number;
 };
 
 export type TusUploadRecord = {
@@ -278,7 +285,9 @@ export function mapMedia(row: typeof media.$inferSelect): MediaRecord {
         sha256: row.sha256 ?? null,
         uniquePath: row.uniquePath,
         replacesMediaId: row.replacesMediaId ?? undefined,
+        replacesVersion: row.replacesVersion ?? undefined,
         replacedAt: row.replacedAt ?? undefined,
+        version: row.version,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
     };
@@ -902,6 +911,19 @@ export async function findSealedMediaIdAtPath(
     },
     db: Pick<AppDb, "select"> = getDb(),
 ): Promise<string | null> {
+    return (await findSealedMediaAtPath(input, db))?.mediaId ?? null;
+}
+
+/** Like `findSealedMediaIdAtPath`, with the media's version and SHA-256. */
+export async function findSealedMediaAtPath(
+    input: {
+        appId: string;
+        folder: string;
+        fileName: string;
+        exceptRowId?: string;
+    },
+    db: Pick<AppDb, "select"> = getDb(),
+): Promise<{ mediaId: string; version: number; sha256: string | null } | null> {
     const filters = [
         eq(media.appId, input.appId),
         eq(media.temp, false),
@@ -912,11 +934,15 @@ export async function findSealedMediaIdAtPath(
     ];
     if (input.exceptRowId) filters.push(ne(media.id, input.exceptRowId));
     const [row] = await db
-        .select({ mediaId: media.mediaId })
+        .select({
+            mediaId: media.mediaId,
+            version: media.version,
+            sha256: media.sha256,
+        })
         .from(media)
         .where(and(...filters))
         .limit(1);
-    return row?.mediaId ?? null;
+    return row ?? null;
 }
 
 /** True for the error Postgres raises when a sealed unique-path media takes
@@ -946,6 +972,7 @@ export async function createMediaRecord(
         | "processingError"
         | "sha256"
         | "uniquePath"
+        | "version"
     > & {
         id?: string;
         sha256?: string | null;
@@ -1471,12 +1498,15 @@ export async function completeUploadingMediaRecord(input: {
     caption?: string;
     /** A replacement upload: the media whose content it replaces. */
     replacesMediaId?: string;
+    /** And the version that media must still have at seal (issue #309). */
+    replacesVersion?: number;
 }): Promise<string | null> {
     return await getDb().transaction(async (tx) => {
         const rows = await tx
             .update(media)
             .set({
                 replacesMediaId: input.replacesMediaId ?? null,
+                replacesVersion: input.replacesVersion ?? null,
                 fileName: input.fileName,
                 mimeType: input.mimeType,
                 size: input.size,

@@ -709,9 +709,11 @@ export async function runIntegrationTests(
         fileName: string,
         status: number,
         headers: Record<string, string> = { "x-medialit-apikey": apiKey! },
+        fields: Record<string, string> = {},
     ): Promise<JsonObject> {
         const form = new FormData();
         form.set("replaces", replaces);
+        for (const [key, value] of Object.entries(fields)) form.set(key, value);
         // Ignored: a replacement keeps the file's path, caption and access.
         form.set("group", `/${group}/Elsewhere`);
         form.set("caption", "ignored");
@@ -736,8 +738,14 @@ export async function runIntegrationTests(
         body: Buffer,
         fileName: string,
         status = 201,
+        extra: Record<string, string> = {},
     ): Promise<JsonObject | string> {
-        const metadata = { fileName, mimeType: "image/png", replaces };
+        const metadata = {
+            fileName,
+            mimeType: "image/png",
+            replaces,
+            ...extra,
+        };
         const created = await request(
             url("media/create/resumable"),
             {
@@ -990,6 +998,200 @@ export async function runIntegrationTests(
         assert.equal((await stats()).storage, storageBefore);
     }
 
+    /** A PATCH or DELETE of a media with `If-Match`, expecting `status`.
+     * Returns the JSON body. */
+    async function conditional(
+        method: "PATCH" | "DELETE",
+        mediaId: string,
+        ifMatch: string,
+        status: number,
+        body?: JsonObject,
+    ): Promise<JsonObject> {
+        const path =
+            method === "PATCH"
+                ? `media/${encodeURIComponent(mediaId)}`
+                : `media/delete/${encodeURIComponent(mediaId)}`;
+        const response = await request(
+            url(path),
+            {
+                method,
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "content-type": "application/json",
+                    "if-match": ifMatch,
+                },
+                ...(body ? { body: JSON.stringify(body) } : {}),
+            },
+            status,
+        );
+        return object(await response.json());
+    }
+
+    /** Conditional writes (issue #309): every media has a version, and a
+     * write that names one happens only if the media is still at it. */
+    async function checkConditional(): Promise<void> {
+        const folder = `/${group}/Conditional`;
+        const storageBefore = (await stats()).storage;
+        const original = await sealRunMedia(
+            await formUploadAt(folder, "Doc.png", 200),
+        );
+        const mediaId = text(original.mediaId, "mediaId");
+        assert.equal(original.version, 1);
+        const details = await request(
+            url(`media/get/${encodeURIComponent(mediaId)}`),
+            { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
+        );
+        assert.equal(details.headers.get("etag"), '"1"');
+        assert.equal(object(await details.json()).version, 1);
+        const listed = (await list({ group: folder })).find(
+            (item) => item.mediaId === mediaId,
+        );
+        assert.equal(listed?.version, 1);
+        log("PASS conditional: a sealed file is at version 1, with an ETag");
+
+        // PATCH: a stale version is refused with the current one.
+        assert.deepEqual(
+            (await conditional("PATCH", mediaId, '"2"', 412, { caption: "x" }))
+                .version,
+            1,
+        );
+        await conditional("PATCH", mediaId, 'W/"1"', 400, { caption: "x" });
+        const patched = await conditional("PATCH", mediaId, '"1"', 200, {
+            caption: "Second",
+        });
+        assert.equal(patched.version, 2);
+        assert.equal(patched.caption, "Second");
+        // A PATCH that changes nothing keeps the version.
+        const same = await conditional("PATCH", mediaId, "*", 200, {
+            caption: "Second",
+        });
+        assert.equal(same.version, 2);
+        log("PASS conditional: PATCH with If-Match; a stale one gets 412");
+
+        // Replacement: checked when the upload starts.
+        const next = generatePng(70, 30);
+        const staleForm = await formReplace(
+            mediaId,
+            next,
+            "n.png",
+            412,
+            undefined,
+            { replacesVersion: "1" },
+        );
+        assert.equal(staleForm.version, 2);
+        await formReplace(mediaId, next, "n.png", 400, undefined, {
+            replacesVersion: "abc",
+        });
+        await request(
+            url("media/create"),
+            {
+                method: "POST",
+                headers: { "x-medialit-apikey": apiKey! },
+                body: (() => {
+                    const form = new FormData();
+                    form.set("replacesVersion", "2");
+                    form.set(
+                        "file",
+                        new Blob([Uint8Array.from(next)], {
+                            type: "image/png",
+                        }),
+                        "n.png",
+                    );
+                    return form;
+                })(),
+            },
+            400,
+        );
+        assert.match(
+            String(
+                await tusReplace(mediaId, next, "n.png", 412, {
+                    replacesVersion: "1",
+                }),
+            ),
+            /version 2/,
+        );
+        log(
+            "PASS conditional: a replacement of a stale version is refused at upload (form-data and tus)",
+        );
+
+        // ...and again at seal: the file changed after the upload started.
+        const late = object(
+            await tusReplace(mediaId, next, "n.png", 201, {
+                replacesVersion: "2",
+            }),
+        );
+        await conditional("PATCH", mediaId, '"2"', 200, { caption: "Third" });
+        const refused = await request(
+            url(
+                `media/seal/${encodeURIComponent(text(late.mediaId, "mediaId"))}`,
+            ),
+            { method: "POST", headers: { "x-medialit-apikey": apiKey! } },
+            412,
+        );
+        assert.equal(object(await refused.json()).version, 3);
+        await deleteRunMedia(text(late.mediaId, "mediaId"));
+        const unchanged = object(
+            await api(`media/get/${encodeURIComponent(mediaId)}`),
+        );
+        assert.equal(unchanged.sha256, original.sha256);
+        assert.equal(unchanged.version, 3);
+        log(
+            "PASS conditional: a replacement is refused at seal when the file changed meanwhile",
+        );
+
+        // The right version replaces it.
+        const upload = await formReplace(
+            mediaId,
+            next,
+            "n.png",
+            200,
+            undefined,
+            {
+                replacesVersion: "3",
+            },
+        );
+        const replaced = await sealRunMedia(upload);
+        await deleteRunMedia(text(upload.mediaId, "mediaId"));
+        assert.equal(replaced.mediaId, mediaId);
+        assert.equal(replaced.version, 4);
+        const response = await fetch(text(replaced.file, "file URL"), {
+            signal: AbortSignal.timeout(30_000),
+        });
+        const bytes = Buffer.from(await response.arrayBuffer());
+        assert.equal(replaced.sha256, sha256(bytes));
+        assert.equal(replaced.size, bytes.length);
+        if (replaced.mimeType === "image/png") assert.deepEqual(bytes, next);
+        log(
+            "PASS conditional: a replacement at the current version goes up one",
+        );
+
+        // A taken path names the file there.
+        const taken = await formUploadAt(folder, "doc.PNG", 409);
+        assert.deepEqual(taken.existing, {
+            mediaId,
+            version: 4,
+            sha256: replaced.sha256,
+        });
+        log("PASS conditional: a 409 for a taken path names the file there");
+
+        // DELETE: a stale version is refused; the right one deletes; a
+        // deleted file is stale with no version.
+        assert.equal(
+            (await conditional("DELETE", mediaId, '"3"', 412)).version,
+            4,
+        );
+        await conditional("DELETE", mediaId, '"4"', 200);
+        pending.delete(mediaId);
+        assert.equal(
+            (await conditional("DELETE", mediaId, '"4"', 412)).version,
+            null,
+        );
+        assert.equal((await stats()).storage, storageBefore);
+        log(
+            "PASS conditional: DELETE with If-Match; a deleted file gets 412 with version null",
+        );
+    }
+
     /** The /settings/webhooks routes. A 400 means the URL was refused. */
     function webhookClient(): WebhookClient {
         async function call(action: string, body: JsonObject) {
@@ -1165,6 +1367,7 @@ export async function runIntegrationTests(
         await checkPaths();
         await checkChanges();
         await checkReplace();
+        await checkConditional();
 
         await checkWebhooks(webhookClient(), group, log);
     } catch (error) {

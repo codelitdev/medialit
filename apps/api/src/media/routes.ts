@@ -48,7 +48,8 @@ router.post(
                             access: { type: "string", enum: ["public", "private"] },
                             group: { type: "string" },
                             uniquePath: { type: "string", enum: ["true", "false"], description: "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case." },
-                            replaces: { type: "string", description: "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file." }
+                            replaces: { type: "string", description: "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file." },
+                            replacesVersion: { type: "string", description: "With replaces: replace the file only if it is still at this version, checked now and again at seal. Fails with 412 otherwise." }
                         },
                         required: ["file"]
                     }
@@ -74,7 +75,22 @@ router.post(
                 }
             }
         }
-        #swagger.responses[409] = { description: 'Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case)' }
+        #swagger.responses[409] = {
+            description: 'Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/PathTaken' }
+                }
+            }
+        }
+        #swagger.responses[412] = {
+            description: 'Sent with replacesVersion, and the file to replace is no longer at that version',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/PreconditionFailed' }
+                }
+            }
+        }
         #swagger.responses[503] = { description: 'Too many uploads in progress; retry after the Retry-After header' }
         #swagger.responses[500] = { description: 'Internal Server Error' }
     */
@@ -146,7 +162,7 @@ router.post(
             schema: { type: 'string' }
         }
         #swagger.responses[200] = {
-            description: 'Media details retrieved successfully',
+            description: 'Media details retrieved successfully. The ETag header is the version, such as "3".',
             content: {
                 "application/json": {
                     schema: { $ref: '#/components/schemas/Media' }
@@ -294,7 +310,15 @@ router.post(
             }
         }
         #swagger.responses[404] = { description: 'Media not found' }
-        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.' }
+        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case), named in existing; or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.' }
+        #swagger.responses[412] = {
+            description: 'The media was uploaded with replacesVersion, and the file it replaces is no longer at that version. The media stays temporary.',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/PreconditionFailed' }
+                }
+            }
+        }
         #swagger.responses[500] = { description: 'Internal Server Error' }
         #swagger.responses[503] = {
             description: 'Another request is sealing this media and did not finish in time. Retry after the number of seconds in Retry-After; the retry returns the sealed media.',
@@ -321,8 +345,14 @@ router.patch(
     /* 
         #swagger.tags = ['Media']
         #swagger.summary = 'Update Media'
-        #swagger.description = 'Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId.'
+        #swagger.description = 'Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId. A change goes up the version by one.'
         #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.parameters['if-match'] = {
+            in: 'header',
+            description: 'Only change it if the file is still at this version: its version field, or the ETag of Get Media Details, as in \"3\". An asterisk only checks that the file exists.',
+            schema: { type: 'string' },
+            required: false
+        }
         #swagger.parameters['mediaId'] = {
             in: 'path',
             description: 'ID of the media file',
@@ -349,7 +379,15 @@ router.patch(
         #swagger.responses[400] = { description: 'Invalid fields, an invalid path, or a name with another extension' }
         #swagger.responses[401] = { description: 'Unauthorized' }
         #swagger.responses[404] = { description: 'Media not found' }
-        #swagger.responses[409] = { description: 'The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case)' }
+        #swagger.responses[409] = { description: 'The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case); or a replacement or a conditional delete of the file is in progress' }
+        #swagger.responses[412] = {
+            description: 'Sent with If-Match, and the file is no longer at that version, or is gone',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/PreconditionFailed' }
+                }
+            }
+        }
         #swagger.responses[500] = { description: 'Internal Server Error' }
     */
     authenticatedApiLimiter,
@@ -364,6 +402,12 @@ router.delete(
         #swagger.summary = 'Delete Media'
         #swagger.description = 'Permanently delete a media file.'
         #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.parameters['if-match'] = {
+            in: 'header',
+            description: 'Only delete it if the file is still at this version: its version field, or the ETag of Get Media Details, as in \"3\". An asterisk only checks that the file exists.',
+            schema: { type: 'string' },
+            required: false
+        }
         #swagger.parameters['mediaId'] = {
             in: 'path',
             description: 'ID of the media file',
@@ -383,7 +427,17 @@ router.delete(
                 }
             }
         }
+        #swagger.responses[400] = { description: 'An If-Match that is not a version or an asterisk, or more than one credential was sent, for example both a Bearer token and an API key' }
         #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[409] = { description: 'A replacement of the file is being sealed' }
+        #swagger.responses[412] = {
+            description: 'Sent with If-Match, and the file is no longer at that version, or is gone',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/PreconditionFailed' }
+                }
+            }
+        }
         #swagger.responses[500] = { description: 'Internal Server Error' }
     */
     authenticatedApiLimiter,

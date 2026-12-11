@@ -167,7 +167,8 @@ Moves, renames or re-captions a sealed file. Its `mediaId`, URLs, content and ac
     - `group` _(string or null, optional)_: The new group. For a file with a unique path, its folder; empty or `null` moves it to `/`.
     - `name` _(string, optional)_: The new file name, with the same extension.
     - `caption` _(string or null, optional)_: The new caption; empty or `null` clears it.
-- **Output:** The updated media document. A taken path returns a `conflict` error with reason `path_taken`; an invalid path or another extension `validation_failed` with reason `invalid_path`.
+    - `ifVersion` _(number, optional)_: Change the file only if it is still at this `version`. See [Conditional writes](/docs/concepts#conditional-writes).
+- **Output:** The updated media document. A taken path returns a `conflict` error with reason `path_taken`, with the file at that path in `existingMediaId`, `existingVersion` and `existingSha256`; an invalid path or another extension `validation_failed` with reason `invalid_path`. A file that changed since `ifVersion` returns a `conflict` with reason `version_mismatch` and its current `version` (`null` when deleted), and a file being replaced or deleted a `conflict` with reason `media_busy`.
 
 #### `delete_media`
 
@@ -176,6 +177,7 @@ Permanently deletes a media file and all generated derivatives (thumbnails, WebP
 - **Inputs:**
     - `mediaId` _(string, required)_: The unique ID of the media item to delete.
     - `confirm` _(boolean, required to run)_: `true` once you have confirmed the deletion.
+    - `ifVersion` _(number, optional)_: Delete the file only if it is still at this `version`; otherwise returns a `conflict` with reason `version_mismatch`.
 - **Output:** `{ deleted: true, mediaId: string }`
 
 ---
@@ -195,6 +197,7 @@ Uploads a new file directly using base64-encoded payload parameters.
     - `group` _(string, optional)_: Custom folder/group tag.
     - `uniquePath` _(boolean, optional)_: Keep the file at a unique path: `group` is its folder, such as `/photos`, and `fileName` its name. A taken path returns a `conflict` error with reason `path_taken`, and an invalid folder or name `validation_failed` with reason `invalid_path`. See [Unique paths](/docs/concepts#unique-paths).
     - `replaces` _(string, optional)_: The `mediaId` of a sealed file whose content this upload replaces. Sealing the upload with `seal_media` gives that file the new content and returns it, with the same `mediaId` and URLs. `fileName` must have the same extension. A missing file returns `not_found` with reason `replace_target_gone`, and another extension `validation_failed` with reason `replace_rejected`. See [Update files in place](/docs/concepts#update-files-in-place).
+    - `replacesVersion` _(number, optional)_: With `replaces`, replace the file only if it is still at this `version`, checked here and again by `seal_media`. Otherwise either returns a `conflict` with reason `version_mismatch` and the current `version`. See [Conditional writes](/docs/concepts#conditional-writes).
 - **Output:** `{ mediaId: string }`
 - **Limits:** Requests to the MCP server are limited to 2 MB, and base64 makes a file about a third larger, so this tool works for files up to about 1.5 MB. For larger files, an agent that can run commands can use the [CLI](/docs/cli), which uploads in resumable chunks. Otherwise, use `create_upload_signature` and upload the file with [`@medialit/uploader`](/docs/other-frameworks) or the REST API.
 

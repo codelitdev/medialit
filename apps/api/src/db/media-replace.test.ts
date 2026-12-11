@@ -14,6 +14,7 @@ import {
     createMediaRecord,
     createUploadingMediaRecord,
     deleteMediaRecord,
+    findSealedMediaAtPath,
     getMediaRecord,
     totalMediaSize,
 } from "./repository.js";
@@ -39,6 +40,7 @@ import {
     resolveReplacement,
 } from "../media/replace.js";
 import { mediaInvalidationPaths } from "../services/cdn.js";
+import { InvalidIfMatchError, parseIfMatch } from "../media/preconditions.js";
 
 before(async () => {
     const client = new PGlite();
@@ -102,7 +104,12 @@ async function sealed(
 
 /** A finished replacement upload for `replaces`, claimed for seal, with
  * the media it replaces claimed for it as seal does before writing. */
-async function replacement(owner: Owner, replaces: string, size = 40) {
+async function replacement(
+    owner: Owner,
+    replaces: string,
+    size = 40,
+    replacesVersion?: number,
+) {
     count += 1;
     const mediaId = `upload-${count}`;
     await createUploadingMediaRecord({
@@ -124,6 +131,7 @@ async function replacement(owner: Owner, replaces: string, size = 40) {
         thumbnailSize: 5,
         accessControl: "public",
         replacesMediaId: replaces,
+        replacesVersion,
     });
     const token = `token-${count}`;
     const claim = await claimSeal({
@@ -141,12 +149,14 @@ async function replacement(owner: Owner, replaces: string, size = 40) {
     });
     if (target) {
         assert.equal(
-            await claimReplaceTarget({
-                targetRowId: target.id,
-                token,
-                claimMs: 60_000,
-            }),
-            true,
+            (
+                await claimReplaceTarget({
+                    targetRowId: target.id,
+                    token,
+                    claimMs: 60_000,
+                })
+            ).status,
+            "claimed",
         );
     }
     return {
@@ -319,12 +329,14 @@ describe("commitReplace", () => {
         const first = await replacement(owner, target.mediaId);
         // The second upload can't claim the media while the first holds it.
         assert.equal(
-            await claimReplaceTarget({
-                targetRowId: target.rowId,
-                token: "second",
-                claimMs: 60_000,
-            }),
-            false,
+            (
+                await claimReplaceTarget({
+                    targetRowId: target.rowId,
+                    token: "second",
+                    claimMs: 60_000,
+                })
+            ).status,
+            "busy",
         );
         const result = await commitReplace({
             uploadRowId: first.rowId,
@@ -341,12 +353,14 @@ describe("commitReplace", () => {
         assert.equal(row.sealingUntil, null);
         assert.equal(row.contentVersion, 1);
         assert.equal(
-            await claimReplaceTarget({
-                targetRowId: target.rowId,
-                token: "second",
-                claimMs: 60_000,
-            }),
-            true,
+            (
+                await claimReplaceTarget({
+                    targetRowId: target.rowId,
+                    token: "second",
+                    claimMs: 60_000,
+                })
+            ).status,
+            "claimed",
         );
     });
 
@@ -360,12 +374,14 @@ describe("commitReplace", () => {
             .set({ sealingUntil: new Date(Date.now() - 1000) })
             .where(eq(schema.media.id, target.rowId));
         assert.equal(
-            await claimReplaceTarget({
-                targetRowId: target.rowId,
-                token: "winner",
-                claimMs: 60_000,
-            }),
-            true,
+            (
+                await claimReplaceTarget({
+                    targetRowId: target.rowId,
+                    token: "winner",
+                    claimMs: 60_000,
+                })
+            ).status,
+            "claimed",
         );
         const result = await commitReplace({
             uploadRowId: stale.rowId,
@@ -480,6 +496,162 @@ describe("updateMediaDetails", () => {
             update: { caption: "x" },
         });
         assert.equal(result.status, "missing");
+    });
+});
+
+describe("versions (issue #309)", () => {
+    async function versionOf(rowId: string): Promise<number> {
+        const [row] = await getDb()
+            .select({ version: schema.media.version })
+            .from(schema.media)
+            .where(eq(schema.media.id, rowId));
+        return row.version;
+    }
+
+    test("an update that changes something goes up one; ifVersion guards it", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner, { caption: "A" });
+        const ids = {
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+        };
+        assert.equal(await versionOf(target.rowId), 1);
+        // No change, no new version.
+        await updateMediaDetails({ ...ids, update: { caption: "A" } });
+        assert.equal(await versionOf(target.rowId), 1);
+        const first = await updateMediaDetails({
+            ...ids,
+            update: { caption: "B" },
+            ifVersion: 1,
+        });
+        assert.equal(first.status, "updated");
+        assert.equal(first.status === "updated" && first.after.version, 2);
+        const stale = await updateMediaDetails({
+            ...ids,
+            update: { caption: "C" },
+            ifVersion: 1,
+        });
+        assert.deepEqual(stale, { status: "stale", version: 2 });
+        const any = await updateMediaDetails({
+            ...ids,
+            update: { caption: "C" },
+            ifVersion: "*",
+        });
+        assert.equal(any.status, "updated");
+        assert.equal(await versionOf(target.rowId), 3);
+        const gone = await updateMediaDetails({
+            ...ids,
+            mediaId: "nope",
+            update: { caption: "C" },
+            ifVersion: 1,
+        });
+        assert.deepEqual(gone, { status: "stale", version: null });
+    });
+
+    test("an update waits for a replacement that holds the media", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        await replacement(owner, target.mediaId);
+        const result = await updateMediaDetails({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+            update: { caption: "x" },
+        });
+        assert.equal(result.status, "busy");
+    });
+
+    test("a replacement claims only the version it names, and commit goes up one", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        assert.deepEqual(
+            await claimReplaceTarget({
+                targetRowId: target.rowId,
+                token: "t",
+                claimMs: 60_000,
+                ifVersion: 2,
+            }),
+            { status: "stale", version: 1 },
+        );
+        const upload = await replacement(owner, target.mediaId, 40, 1);
+        const result = await commitReplace({
+            uploadRowId: upload.rowId,
+            token: upload.token,
+            content,
+            inTransaction: async (_tx, _rowId, locked) => {
+                assert.equal(locked.version, 1);
+            },
+        });
+        assert.equal(result.status, "committed");
+        assert.equal(await versionOf(target.rowId), 2);
+    });
+
+    test("commit refuses a version that changed under the claim", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        const upload = await replacement(owner, target.mediaId, 40, 1);
+        await getDb()
+            .update(schema.media)
+            .set({ version: 5 })
+            .where(eq(schema.media.id, target.rowId));
+        const result = await commitReplace({
+            uploadRowId: upload.rowId,
+            token: upload.token,
+            content,
+            inTransaction: async () => {},
+        });
+        assert.deepEqual(result, { status: "stale", version: 5 });
+    });
+
+    test("a claim on a deleted media is stale with no version", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        await deleteMediaRecord(owner.user.id, target.mediaId);
+        assert.deepEqual(
+            await claimReplaceTarget({
+                targetRowId: target.rowId,
+                token: "t",
+                claimMs: 60_000,
+                ifVersion: 1,
+            }),
+            { status: "stale", version: null },
+        );
+    });
+
+    test("the media at a path comes with its version and SHA-256", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner, {
+            name: "Here.png",
+            group: "/v",
+            uniquePath: true,
+        });
+        assert.deepEqual(
+            await findSealedMediaAtPath({
+                appId: owner.app.id,
+                folder: "/V",
+                fileName: "here.png",
+            }),
+            { mediaId: target.mediaId, version: 1, sha256: "a".repeat(64) },
+        );
+    });
+
+    test("If-Match takes a version ETag, a bare version or *", () => {
+        assert.equal(parseIfMatch(undefined), undefined);
+        assert.equal(parseIfMatch(""), undefined);
+        assert.equal(parseIfMatch("*"), "*");
+        assert.equal(parseIfMatch('"3"'), 3);
+        assert.equal(parseIfMatch(" 12 "), 12);
+        for (const bad of [
+            'W/"3"',
+            '"3',
+            '"1", "2"',
+            "0",
+            "abc",
+            "1234567890",
+        ]) {
+            assert.throws(() => parseIfMatch(bad), InvalidIfMatchError, bad);
+        }
     });
 });
 

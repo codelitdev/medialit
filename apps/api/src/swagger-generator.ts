@@ -168,6 +168,38 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
             required: ["error"],
             additionalProperties: false,
         },
+        PreconditionFailed: {
+            type: "object",
+            properties: {
+                error: { type: "string" },
+                version: {
+                    type: "integer",
+                    nullable: true,
+                    description:
+                        "The file's version now; null when it no longer exists",
+                    example: 4,
+                },
+            },
+            required: ["error", "version"],
+        },
+        PathTaken: {
+            type: "object",
+            properties: {
+                error: { type: "string" },
+                existing: {
+                    type: "object",
+                    description:
+                        "The sealed file at the path, when it can be found",
+                    properties: {
+                        mediaId: { type: "string" },
+                        version: { type: "integer" },
+                        sha256: { type: "string", nullable: true },
+                    },
+                    required: ["mediaId", "version", "sha256"],
+                },
+            },
+            required: ["error"],
+        },
     };
 
     if (content.paths) {

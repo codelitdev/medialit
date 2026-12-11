@@ -6,17 +6,23 @@ import { storageStats } from "../../billing/usage";
 import { NOT_ENOUGH_STORAGE, SUCCESS } from "../../config/strings";
 import type { MedialitMcpTool } from "../context";
 import { medialitTool } from "../tool";
-import { notFound, toolError } from "./errors";
+import { notFound, toolError, versionMismatch } from "./errors";
 import { SEAL_IN_PROGRESS } from "../../media/seal";
 import {
     InvalidPathError,
     normalizeFolderFilter,
     PathTakenError,
 } from "../../media/media-path";
-import { MediaBusyError, ReplaceTargetGoneError } from "../../media/replace";
+import {
+    MediaBusyError,
+    PreconditionFailedError,
+    ReplaceTargetGoneError,
+} from "../../media/replace";
+import { pathTakenBody } from "../../media/preconditions";
 import { MediaNotFoundError, updateMedia } from "../../media/update";
 import {
     mediaListSchema,
+    ifVersionSchema,
     mediaSchema,
     storageSchema,
     successMessageSchema,
@@ -139,15 +145,30 @@ export const mediaTools = (): MedialitMcpTool[] => [
             "Permanently deletes a media item. This action cannot be undone.",
         inputSchema: z.object({
             mediaId: z.string().describe("ID of the media item to delete"),
+            ifVersion: ifVersionSchema,
         }),
         outputSchema: successMessageSchema,
         annotations: { openWorldHint: true },
         async handler({ context, args }) {
-            await mediaService.deleteMedia({
-                userId: context.userId,
-                appId: context.appId,
-                mediaId: args.mediaId,
-            });
+            try {
+                await mediaService.deleteMedia({
+                    userId: context.userId,
+                    appId: context.appId,
+                    mediaId: args.mediaId,
+                    ifVersion: args.ifVersion,
+                });
+            } catch (error) {
+                if (error instanceof PreconditionFailedError) {
+                    return versionMismatch(error);
+                }
+                if (error instanceof MediaBusyError) {
+                    return toolError("conflict", {
+                        reason: "media_busy",
+                        message: error.message,
+                    });
+                }
+                throw error;
+            }
             return { message: SUCCESS };
         },
     }),
@@ -202,10 +223,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
                     });
                 }
                 if (error instanceof PathTakenError) {
-                    return toolError("conflict", {
-                        reason: "path_taken",
-                        message: error.message,
-                    });
+                    return await pathTaken(error, context.appId);
                 }
                 if (message === SEAL_IN_PROGRESS) {
                     return toolError("conflict", {
@@ -224,6 +242,9 @@ export const mediaTools = (): MedialitMcpTool[] => [
                         reason: "media_busy",
                         message: error.message,
                     });
+                }
+                if (error instanceof PreconditionFailedError) {
+                    return versionMismatch(error);
                 }
                 throw error;
             }
@@ -255,11 +276,12 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 .nullable()
                 .optional()
                 .describe("The new caption; empty or null clears it"),
+            ifVersion: ifVersionSchema,
         }),
         outputSchema: mediaSchema,
         annotations: { idempotentHint: true },
         async handler({ context, args }) {
-            const { mediaId, ...update } = args;
+            const { mediaId, ifVersion, ...update } = args;
             if (
                 update.group === undefined &&
                 update.name === undefined &&
@@ -276,8 +298,18 @@ export const mediaTools = (): MedialitMcpTool[] => [
                     appId: context.appId,
                     mediaId,
                     update,
+                    ifVersion,
                 });
             } catch (error) {
+                if (error instanceof PreconditionFailedError) {
+                    return versionMismatch(error);
+                }
+                if (error instanceof MediaBusyError) {
+                    return toolError("conflict", {
+                        reason: "media_busy",
+                        message: error.message,
+                    });
+                }
                 if (error instanceof MediaNotFoundError) return notFound();
                 if (error instanceof InvalidPathError) {
                     return toolError("validation_failed", {
@@ -286,10 +318,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
                     });
                 }
                 if (error instanceof PathTakenError) {
-                    return toolError("conflict", {
-                        reason: "path_taken",
-                        message: error.message,
-                    });
+                    return await pathTaken(error, context.appId);
                 }
                 throw error;
             }
@@ -302,3 +331,19 @@ export const mediaTools = (): MedialitMcpTool[] => [
         },
     }),
 ];
+
+/** A path_taken conflict, naming the file at the path when it is found. */
+export async function pathTaken(error: PathTakenError, appId: string) {
+    const { existing } = await pathTakenBody(error, appId);
+    return toolError("conflict", {
+        reason: "path_taken",
+        message: error.message,
+        ...(existing
+            ? {
+                  existingMediaId: existing.mediaId,
+                  existingVersion: existing.version,
+                  existingSha256: existing.sha256,
+              }
+            : {}),
+    });
+}

@@ -80,7 +80,11 @@ import {
 import { queueMediaHash } from "./content-hash";
 import { invalidateMediaFiles } from "../services/cdn";
 import { queueMediaUpdatedWebhooks } from "../webhooks/delivery";
-import { MediaBusyError, ReplaceTargetGoneError } from "./replace";
+import {
+    MediaBusyError,
+    PreconditionFailedError,
+    ReplaceTargetGoneError,
+} from "./replace";
 import { sha256OfFile } from "./content-hash";
 import { getMedia, getTotalSpace } from "./queries";
 import generateKey from "./utils/generate-key";
@@ -302,7 +306,10 @@ async function sealOrWait(
 }
 
 async function runSeal(
-    media: MediaWithUserId,
+    media: MediaWithUserId & {
+        /** For a replacement upload: the version its target must have. */
+        replacesVersion?: number;
+    },
     appId: string,
     mediaRowId: string,
     token: string,
@@ -414,12 +421,27 @@ async function runSeal(
     try {
         await sealHooks.afterClaim?.(token);
         if (target) {
-            targetClaimed = await claimReplaceTarget({
+            // With a version from the upload, only a media still at it is
+            // claimed, before anything is written to its files.
+            const claimed = await claimReplaceTarget({
                 targetRowId: target.id,
                 token,
                 claimMs: config.claimMs,
+                ifVersion: media.replacesVersion ?? undefined,
             });
-            if (!targetClaimed) throw new MediaBusyError(target.mediaId);
+            if (claimed.status === "stale") {
+                if (claimed.version === null) {
+                    throw new ReplaceTargetGoneError(target.mediaId);
+                }
+                throw new PreconditionFailedError(
+                    target.mediaId,
+                    claimed.version,
+                );
+            }
+            if (claimed.status === "busy") {
+                throw new MediaBusyError(target.mediaId);
+            }
+            targetClaimed = true;
         }
         const settings = await getMediaSettingsRecord(userId, appId);
         const tags = await sourceTags(privateMain);
@@ -571,7 +593,7 @@ async function runSeal(
                     processingStatus,
                     processingError,
                 },
-                inTransaction: async (tx, targetRowId) => {
+                inTransaction: async (tx, targetRowId, locked) => {
                     await recordPlannedDerivatives(tx, targetRowId, planned);
                     const sha256 = converted
                         ? converted.sha256
@@ -586,12 +608,13 @@ async function runSeal(
                         media: {
                             mediaId: target.mediaId,
                             appId,
-                            originalFileName: target.originalFileName,
-                            group: target.group ?? null,
-                            caption: target.caption ?? null,
+                            originalFileName: locked.originalFileName,
+                            group: locked.group ?? null,
+                            caption: locked.caption ?? null,
                             mimeType: converted ? "image/webp" : media.mimeType,
                             size: converted ? converted.size : media.size,
                             sha256,
+                            version: locked.version + 1,
                         },
                         changed: ["content"],
                     });
@@ -614,6 +637,18 @@ async function runSeal(
                     "Replaced media became busy after its files were written",
                 );
                 throw new MediaBusyError(target.mediaId);
+            }
+            if (replaced.status === "stale") {
+                // The target claim checked the version, so this should not
+                // happen.
+                logger.error(
+                    { media_id: target.mediaId, upload_id: mediaId },
+                    "Replaced media changed version after its files were written",
+                );
+                throw new PreconditionFailedError(
+                    target.mediaId,
+                    replaced.version,
+                );
             }
             if (replaced.status !== "committed") {
                 lost = true;

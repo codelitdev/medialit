@@ -1,6 +1,6 @@
 import { describe, test, mock, beforeEach } from "node:test";
 import assert from "node:assert";
-import { CursorExpiredError, MediaLit } from "../src";
+import { CursorExpiredError, MediaLit, PreconditionFailedError } from "../src";
 import { Readable } from "stream";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
@@ -418,6 +418,79 @@ describe("MediaLit", () => {
                 group: "/b",
                 caption: null,
             });
+        });
+    });
+
+    describe("conditional writes", () => {
+        function respond(status: number, body: unknown) {
+            const calls: Array<[string, RequestInit]> = [];
+            global.fetch = mock.fn(async (url: string, init: RequestInit) => {
+                calls.push([url, init]);
+                return {
+                    ok: status < 400,
+                    status,
+                    json: async () => body,
+                } as Response;
+            }) as any;
+            return calls;
+        }
+        const client = () =>
+            new MediaLit({ apiKey: mockApiKey, endpoint: mockEndpoint });
+
+        test("update and delete send If-Match", async () => {
+            const calls = respond(200, { mediaId: "m1" });
+            await client().update("m1", { caption: "x" }, { ifVersion: 3 });
+            await client().delete("m1", { ifVersion: "*" });
+            await client().delete("m1");
+            const header = (i: number) =>
+                (calls[i][1].headers as Record<string, string>)["if-match"];
+            assert.strictEqual(header(0), '"3"');
+            assert.strictEqual(header(1), "*");
+            assert.strictEqual(header(2), undefined);
+        });
+
+        test("a 412 throws PreconditionFailedError with the version", async () => {
+            respond(412, { error: "changed", version: 4 });
+            await assert.rejects(
+                client().update("m1", { caption: "x" }, { ifVersion: 3 }),
+                (err: unknown) =>
+                    err instanceof PreconditionFailedError &&
+                    err.version === 4 &&
+                    err.message === "changed",
+            );
+            respond(412, { error: "gone", version: null });
+            await assert.rejects(
+                client().delete("m1", { ifVersion: 3 }),
+                (err: unknown) =>
+                    err instanceof PreconditionFailedError &&
+                    err.version === null,
+            );
+        });
+
+        test("replace sends replacesVersion", async () => {
+            const calls = respond(200, { mediaId: "upload1" });
+            await client().replace("m1", Buffer.from("new"), {
+                fileName: "a.png",
+                ifVersion: 2,
+            });
+            const form = calls[0][1].body as FormData;
+            assert.strictEqual(form.get("replacesVersion"), "2");
+        });
+
+        test("refuses a bad version before any request", async () => {
+            const calls = respond(200, {});
+            await assert.rejects(
+                client().update("m1", {}, { ifVersion: 0 }),
+                /ifVersion/,
+            );
+            await assert.rejects(
+                client().upload(Buffer.from("x"), {
+                    fileName: "a.png",
+                    replacesVersion: 2,
+                }),
+                /needs replaces/,
+            );
+            assert.strictEqual(calls.length, 0);
         });
     });
 

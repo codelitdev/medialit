@@ -41,6 +41,7 @@ export interface Flags {
     captions?: string;
     replace?: string;
     name?: string;
+    ifVersion?: string;
 }
 
 export async function login(flags: Flags): Promise<void> {
@@ -171,6 +172,12 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
     }
     if (!paths.length) throw new Error("Pass at least one file to upload.");
     if (flags.replace !== undefined) checkReplaceFlags(paths, flags);
+    if (flags.ifVersion !== undefined && flags.replace === undefined) {
+        throw new Error(
+            "--if-version applies to upload with --replace, update and rm.",
+        );
+    }
+    const replacesVersion = versionFlag(flags);
     if (flags.path !== undefined && flags.dir !== undefined) {
         throw new Error("Pass --path or --dir, not both.");
     }
@@ -210,6 +217,7 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
             caption: flags.caption,
             uniquePath: target.uniquePath,
             replaces,
+            replacesVersion,
             // Chunks let a dropped connection resume instead of restarting.
             chunkSize: 8 * 1024 * 1024,
             onProgress: ({ percentage }) =>
@@ -236,6 +244,18 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
             "\nThese uploads are temporary. Seal them with `medialit seal <id>` or they are deleted after 24 hours.",
         );
     }
+}
+
+/** `--if-version <n>`: the version a write needs the file to still have. */
+export function versionFlag(flags: Flags): number | undefined {
+    if (flags.ifVersion === undefined) return undefined;
+    const text = flags.ifVersion.trim();
+    if (!/^[1-9][0-9]{0,8}$/.test(text)) {
+        throw new Error(
+            "--if-version takes a file's version, a whole number from 1.",
+        );
+    }
+    return Number(text);
 }
 
 /** `--replace <id>` replaces one file's content, which keeps its ID, URL,
@@ -389,11 +409,11 @@ export async function seal(ids: string[], flags: Flags): Promise<void> {
 export async function update(ids: string[], flags: Flags): Promise<void> {
     const id = requireId(ids);
     const changes = mediaUpdate(flags);
+    const ifVersion = versionFlag(flags);
     const { client } = await getClient(flags.endpoint);
-    const media = (await client.update(
-        id,
-        changes,
-    )) as unknown as UploadedMedia;
+    const media = (await client.update(id, changes, {
+        ifVersion,
+    })) as unknown as UploadedMedia;
     output(flags, media, () => `${displayName(media)}  ${media.mediaId}`);
 }
 
@@ -435,9 +455,10 @@ export function mediaUpdate(flags: Flags): {
 }
 
 export async function remove(ids: string[], flags: Flags): Promise<void> {
-    const { client } = await getClient(flags.endpoint);
     const id = requireId(ids);
-    await client.delete(id);
+    const ifVersion = versionFlag(flags);
+    const { client } = await getClient(flags.endpoint);
+    await client.delete(id, { ifVersion });
     output(flags, { deleted: true, mediaId: id }, () => `Deleted ${id}.`);
 }
 

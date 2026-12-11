@@ -65,6 +65,11 @@ export interface UploadFileOptions extends SignatureOptions {
      * ID. The file keeps its ID, URLs, path, caption and access, and the new
      * file must have the same extension. */
     replaces?: string;
+    /** With `replaces`: replace only if the file is still at this version,
+     * its `version`. Otherwise the upload fails with a
+     * `MediaLitUploadError` with status 412, when it starts or when it is
+     * sealed. */
+    replacesVersion?: number;
     /** Required for a `Blob` that is not a `File`, and for a Node.js stream. */
     fileName?: string;
     /** Defaults to the `Blob`'s type. */

@@ -24,6 +24,7 @@ export const CLI_OPTIONS = {
     "webp-quality": { type: "string" },
     captions: { type: "string" },
     replace: { type: "string" },
+    "if-version": { type: "string" },
     name: { type: "string" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },

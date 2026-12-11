@@ -17,6 +17,12 @@ export const mediaSchema = z.object({
         .describe(
             "SHA-256 of the main file, lowercase hex. Null until it is known",
         ),
+    version: z
+        .number()
+        .int()
+        .describe(
+            "Goes up by one each time the file's content, path or caption changes. Send it back as ifVersion so a write happens only if nobody changed the file since",
+        ),
     uniquePath: z
         .boolean()
         .describe(
@@ -133,3 +139,14 @@ export const whoamiSchema = z.object({
     storage: z.number(),
     maxStorage: z.number(),
 });
+
+/** The `ifVersion` input of a conditional write (issue #309). */
+export const ifVersionSchema = z
+    .number()
+    .int()
+    .min(1)
+    .max(999_999_999)
+    .optional()
+    .describe(
+        "Only write if the file is still at this version, from its `version` field. Fails with conflict (reason version_mismatch, with the current version) otherwise",
+    );

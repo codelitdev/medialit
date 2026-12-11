@@ -31,6 +31,9 @@ export interface UploadOptions {
     /** The ID of a sealed file whose content this upload replaces when it is
      * sealed. Prefer `replace`, which uploads and seals in one call. */
     replaces?: string;
+    /** With `replaces`: replace only if the file is still at this version.
+     * Throws `PreconditionFailedError` otherwise, at upload or at seal. */
+    replacesVersion?: number;
 }
 
 /** What `replace` accepts. The file keeps its ID, URLs, path, caption and
@@ -41,6 +44,15 @@ export interface ReplaceOptions {
     fileName?: string;
     mimeType?: string;
     processing?: ProcessingOverride;
+    /** Replace only if the file is still at this version, its `version`.
+     * Throws `PreconditionFailedError` otherwise. */
+    ifVersion?: number;
+}
+
+/** A conditional write: it happens only if the file is still at
+ * `ifVersion`, its `version`; `"*"` only if the file exists. */
+export interface WriteCondition {
+    ifVersion?: number | "*";
 }
 
 /** What `update` changes. A field left out stays as it is. */
@@ -157,6 +169,45 @@ export class CursorExpiredError extends Error {
     }
 }
 
+/** Thrown by a write given `ifVersion` (or `replacesVersion`) when the file
+ * has changed since: `version` is its version now, or null when it is
+ * gone. Fetch it again, then retry or keep both copies. */
+export class PreconditionFailedError extends Error {
+    readonly status = 412;
+    constructor(
+        message: string,
+        readonly version: number | null,
+    ) {
+        super(message);
+        this.name = "PreconditionFailedError";
+    }
+}
+
+/* Throws the error a failed response carries. */
+async function throwFailure(
+    response: Response,
+    fallback: string,
+): Promise<never> {
+    const error = await response.json().catch(() => ({}));
+    if (response.status === 412) {
+        throw new PreconditionFailedError(
+            error.error || "The file has changed",
+            typeof error.version === "number" ? error.version : null,
+        );
+    }
+    throw new Error(error.error || fallback);
+}
+
+/* The If-Match header for a condition. */
+function ifMatch(condition: WriteCondition): Record<string, string> {
+    const { ifVersion } = condition;
+    if (ifVersion === undefined) return {};
+    if (ifVersion !== "*" && !(Number.isInteger(ifVersion) && ifVersion > 0)) {
+        throw new Error("ifVersion must be a version, a whole number from 1");
+    }
+    return { "if-match": ifVersion === "*" ? "*" : `"${ifVersion}"` };
+}
+
 export class MediaLit {
     private apiKey?: string;
     private accessToken?: string;
@@ -252,6 +303,13 @@ export class MediaLit {
             this.mediaUrl("get", options.replaces);
             formData.append("replaces", options.replaces);
         }
+        if (options.replacesVersion !== undefined) {
+            if (!options.replaces) {
+                throw new Error("replacesVersion needs replaces");
+            }
+            ifMatch({ ifVersion: options.replacesVersion });
+            formData.append("replacesVersion", String(options.replacesVersion));
+        }
 
         const response = await fetch(`${this.endpoint}/media/create`, {
             method: "POST",
@@ -261,10 +319,7 @@ export class MediaLit {
             body: formData,
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Upload failed");
-        }
+        if (!response.ok) await throwFailure(response, "Upload failed");
 
         return response.json();
     }
@@ -272,7 +327,8 @@ export class MediaLit {
     /** Replaces a sealed file's content and returns the file. It keeps its
      * ID and URLs; cached copies refresh within minutes. The new file must
      * have the same extension. Fails with 409 while the file is still
-     * processing. */
+     * processing. With `ifVersion`, throws `PreconditionFailedError` when
+     * the file changed since that version. */
     async replace(
         mediaId: string,
         file: FileInput,
@@ -282,6 +338,7 @@ export class MediaLit {
             fileName: options.fileName,
             mimeType: options.mimeType,
             replaces: mediaId,
+            replacesVersion: options.ifVersion,
         });
         return await this.seal(upload.mediaId, {
             processing: options.processing,
@@ -290,38 +347,46 @@ export class MediaLit {
 
     /** Moves, renames or re-captions a sealed file and returns it. Its ID,
      * URLs and content stay. A file with a unique path keeps it unique:
-     * moving it where another file is fails with 409. */
-    async update(mediaId: string, changes: MediaUpdate): Promise<Media> {
+     * moving it where another file is fails with 409. With `ifVersion`,
+     * throws `PreconditionFailedError` when the file changed since. */
+    async update(
+        mediaId: string,
+        changes: MediaUpdate,
+        condition: WriteCondition = {},
+    ): Promise<Media> {
         const response = await fetch(this.mediaUrl(null, mediaId), {
             method: "PATCH",
             headers: {
                 "Content-Type": "application/json",
+                ...ifMatch(condition),
                 ...this.authHeaders(),
             },
             body: JSON.stringify(changes),
         });
 
         if (!response.ok) {
-            const error = await response.json().catch(() => ({}));
-            throw new Error(error.error || "Failed to update media");
+            await throwFailure(response, "Failed to update media");
         }
 
         return response.json();
     }
 
-    async delete(mediaId: string): Promise<void> {
+    /** Deletes a file. With `ifVersion`, throws `PreconditionFailedError`
+     * when the file changed since, or is gone. */
+    async delete(
+        mediaId: string,
+        condition: WriteCondition = {},
+    ): Promise<void> {
         const response = await fetch(this.mediaUrl("delete", mediaId), {
             method: "DELETE",
             headers: {
                 "Content-Type": "application/json",
+                ...ifMatch(condition),
                 ...this.authHeaders(),
             },
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Deletion failed");
-        }
+        if (!response.ok) await throwFailure(response, "Deletion failed");
     }
 
     /** Seals a temporary upload so it is kept. `options.processing`
@@ -339,10 +404,7 @@ export class MediaLit {
                 : {}),
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to seal media");
-        }
+        if (!response.ok) await throwFailure(response, "Failed to seal media");
 
         return response.json();
     }
