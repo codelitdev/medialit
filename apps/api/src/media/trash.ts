@@ -121,7 +121,10 @@ async function moveObjects(
 }
 
 /** Moves a media's public files to where its trash state says they
- * belong. The caller holds the media's claim. */
+ * belong. The caller holds the media's claim. A permanent delete that
+ * doesn't wait for the claim (deleting the app) can remove the row while
+ * the files move: as anything that writes files after a delete, this then
+ * removes what it wrote. */
 async function placeFiles(record: MediaRecord): Promise<number> {
     const publicFiles = {
         bucket: cloudPublicBucket,
@@ -131,9 +134,15 @@ async function placeFiles(record: MediaRecord): Promise<number> {
         bucket: cloudBucket,
         prefix: trashFolder(record.mediaId),
     };
-    return record.trashedAt
-        ? await moveObjects(publicFiles, trashed)
-        : await moveObjects(trashed, publicFiles);
+    try {
+        return record.trashedAt
+            ? await moveObjects(publicFiles, trashed)
+            : await moveObjects(trashed, publicFiles);
+    } finally {
+        if ((await isMediaTrashed(getDb(), record.id)) === null) {
+            await deleteMediaFolders(record.mediaId);
+        }
+    }
 }
 
 /** Runs `work` while renewing `token`'s claim on the media, then releases
@@ -181,13 +190,14 @@ async function placeFilesNow(record: MediaRecord, token: string) {
 
 export async function enqueueTrashFiles(
     db: Executor,
-    record: Pick<MediaRecord, "id" | "appId">,
+    record: Pick<MediaRecord, "id" | "appId" | "mediaId">,
 ): Promise<void> {
     // No `mediaId`: a queued job for the media would hold off replacing
     // it, and this one only moves files.
     await enqueue(db, {
         type: TRASH_FILES_JOB,
-        payload: { mediaRowId: record.id },
+        // `folderId` lets a retry clean up after a permanent delete.
+        payload: { mediaRowId: record.id, folderId: record.mediaId },
         appId: record.appId,
         maxAttempts: TRASH_FILES_ATTEMPTS,
         delayMs: TRASH_FILES_DELAY_MS,
@@ -507,7 +517,9 @@ export const trashJobDefinitions: JobDefinition[] = [
         class: "io",
         maxAttempts: TRASH_FILES_ATTEMPTS,
         timeoutMs: 30 * 60 * 1000,
-        handler: async (payload: { mediaRowId?: string } | undefined) => {
+        handler: async (
+            payload: { mediaRowId?: string; folderId?: string } | undefined,
+        ) => {
             const mediaRowId = payload?.mediaRowId;
             if (!mediaRowId) return { moved: 0 };
             const token = randomBytes(16).toString("hex");
@@ -518,6 +530,11 @@ export const trashJobDefinitions: JobDefinition[] = [
             });
             if (!record) {
                 if ((await isMediaTrashed(getDb(), mediaRowId)) === null) {
+                    // Deleted for good, maybe while an earlier attempt
+                    // was moving files: remove anything it left.
+                    if (payload?.folderId) {
+                        await deleteMediaFolders(payload.folderId);
+                    }
                     return { moved: 0 };
                 }
                 throw retryableError(

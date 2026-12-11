@@ -510,4 +510,40 @@ describe("trash", { skip }, () => {
         assert.deepEqual(await privateKeys(media.mediaId), []);
         assert.equal(await tombstones(media.mediaId), 1);
     });
+
+    test("media.trash_files removes what a move left after the app was deleted", async () => {
+        const owner = await createOwner();
+        const media = await sealedMedia(owner);
+        await mediaService.deleteMedia({
+            ...ids(owner),
+            mediaId: media.mediaId,
+        });
+        const jobs = await db.execute(
+            sql`SELECT payload FROM jobs WHERE type = ${TRASH_FILES_JOB}
+                AND payload->>'mediaRowId' = ${media.id}`,
+        );
+        const payload = (jobs.rows[0] as { payload: Record<string, string> })
+            .payload;
+        assert.equal(payload.folderId, media.mediaId);
+        await softDeleteApp(owner.user.id, owner.app.appId);
+        await purgeApp(owner.app.id);
+        // Copies a move was still making when the purge swept the folders.
+        await putObject({
+            Key: `${trashFolder(media.mediaId)}late.webp`,
+            Body: Buffer.from("late"),
+            ContentType: "image/webp",
+            Bucket: cloudBucket,
+        });
+        await put(media.mediaId, "public", "late.webp");
+        const job = trashJobDefinitions.find(
+            (d) => d.type === TRASH_FILES_JOB,
+        )!;
+        const result = await job.handler(payload, {
+            job: { id: "j", attempts: 2, maxAttempts: 10 } as JobRow,
+            signal: new AbortController().signal,
+        } as never);
+        assert.deepEqual(result, { moved: 0 });
+        assert.deepEqual(await privateKeys(media.mediaId), []);
+        assert.deepEqual(await publicKeys(media.mediaId), []);
+    });
 });
