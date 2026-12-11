@@ -1,5 +1,5 @@
-import { parseArgs } from "node:util";
 import { createRequire } from "node:module";
+import { parseCliArgs } from "./args";
 import * as commands from "./commands";
 
 const HELP = `Usage: medialit <command> [options]
@@ -74,37 +74,7 @@ Environment:
 `;
 
 async function main(argv: string[]): Promise<void> {
-    const { values, positionals } = parseArgs({
-        args: argv,
-        allowPositionals: true,
-        options: {
-            endpoint: { type: "string" },
-            json: { type: "boolean" },
-            public: { type: "boolean" },
-            private: { type: "boolean" },
-            caption: { type: "string" },
-            group: { type: "string" },
-            path: { type: "string" },
-            dir: { type: "string" },
-            temp: { type: "boolean" },
-            page: { type: "string" },
-            limit: { type: "string" },
-            "no-browser": { type: "boolean" },
-            url: { type: "string" },
-            events: { type: "string" },
-            enable: { type: "boolean" },
-            disable: { type: "boolean" },
-            "video-streaming": { type: "string" },
-            "hls-renditions": { type: "string" },
-            webp: { type: "string" },
-            "webp-quality": { type: "string" },
-            captions: { type: "string" },
-            replace: { type: "string" },
-            name: { type: "string" },
-            help: { type: "boolean", short: "h" },
-            version: { type: "boolean", short: "v" },
-        },
-    });
+    const { values, positionals } = parseCliArgs(argv);
     const flags: commands.Flags = {
         ...values,
         browser: !values["no-browser"],
