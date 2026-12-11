@@ -382,7 +382,8 @@ export function sealErrorStatus(err: { message?: string }): number {
     // Another sealed media in the app is at this unique path; the media
     // stays temporary.
     if (err instanceof PathTakenError) return 409;
-    // A replacement upload whose media is gone, or still processing.
+    // A replacement upload whose media is gone, still processing, or being
+    // replaced by another upload.
     if (err instanceof ReplaceTargetGoneError) return 404;
     if (err instanceof MediaBusyError) return 409;
     return 500;

@@ -1905,6 +1905,7 @@ export async function getMediaRowForHashing(mediaRowId: string): Promise<{
     temp: boolean;
     uploaded: boolean;
     sha256: string | null;
+    contentVersion: number;
 } | null> {
     const [row] = await getDb()
         .select({
@@ -1915,6 +1916,7 @@ export async function getMediaRowForHashing(mediaRowId: string): Promise<{
             temp: media.temp,
             uploaded: media.uploaded,
             sha256: media.sha256,
+            contentVersion: media.contentVersion,
         })
         .from(media)
         .where(eq(media.id, mediaRowId))
@@ -1925,13 +1927,17 @@ export async function getMediaRowForHashing(mediaRowId: string): Promise<{
 /**
  * Records the hash the `media.hash` job read. Only fills a missing hash, and
  * only while the row still names the file that was read: a WebP conversion
- * at seal changes the name and type and records its own hash. Publishing
- * copies the bytes unchanged, so a hash read before it still holds.
+ * at seal changes the name and type and records its own hash, and a
+ * replacement upload changes the content version even when it keeps the
+ * name and type. Publishing copies the bytes unchanged, so a hash read
+ * before it still holds.
  */
 export async function setMissingMediaSha256(input: {
     mediaRowId: string;
     fileName: string;
     mimeType: string;
+    /** The content version the job read before hashing. */
+    contentVersion: number;
     sha256: string;
 }): Promise<boolean> {
     const rows = await getDb()
@@ -1942,6 +1948,7 @@ export async function setMissingMediaSha256(input: {
                 eq(media.id, input.mediaRowId),
                 eq(media.fileName, input.fileName),
                 eq(media.mimeType, input.mimeType),
+                eq(media.contentVersion, input.contentVersion),
                 eq(media.uploaded, true),
                 isNull(media.sha256),
             ),

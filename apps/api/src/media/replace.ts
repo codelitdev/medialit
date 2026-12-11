@@ -14,12 +14,13 @@ export class ReplaceTargetGoneError extends Error {
     }
 }
 
-/** The media to replace is still processing. */
+/** The media to replace is still processing, or another replacement of
+ * it is being sealed. */
 export class MediaBusyError extends Error {
     readonly status = 409;
     constructor(mediaId: string) {
         super(
-            `The media is still processing: ${mediaId}. Replace it once processing has finished.`,
+            `The media is still processing or being replaced: ${mediaId}. Replace it once that has finished.`,
         );
     }
 }

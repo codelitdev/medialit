@@ -1605,7 +1605,7 @@
                         }
                     },
                     "409": {
-                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing. The media stays temporary.",
+                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.",
                         "content": {
                             "application/json": {
                                 "schema": {

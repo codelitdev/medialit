@@ -3,7 +3,7 @@
  * with a replacement upload's, and changing its path or caption. The media
  * keeps its ID, and with it its URLs.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { getDb, type AppDb } from "./client.js";
 import {
     listDerivatives,
@@ -65,6 +65,42 @@ export async function isMediaBusy(
     return result.rows.length > 0;
 }
 
+/**
+ * Claims a sealed media for one replacement seal before it writes to the
+ * media's files: sets the media's `seal_claim` to the seal's `token` and
+ * `sealing_until` to `claimMs` from now, unless another replacement holds an
+ * unexpired claim. One replacement writes to a media's files at a time; the
+ * seal renews the claim with `renewSealClaim` before each write, and
+ * `commitReplace` clears it. False when another replacement holds it or the
+ * media is gone.
+ */
+export async function claimReplaceTarget(input: {
+    targetRowId: string;
+    token: string;
+    claimMs: number;
+}): Promise<boolean> {
+    const rows = await getDb()
+        .update(media)
+        .set({
+            sealClaim: input.token,
+            sealingUntil: sql`now() + make_interval(secs => ${input.claimMs / 1000})`,
+        })
+        .where(
+            and(
+                eq(media.id, input.targetRowId),
+                eq(media.temp, false),
+                eq(media.uploaded, true),
+                or(
+                    isNull(media.sealingUntil),
+                    lt(media.sealingUntil, sql`now()`),
+                    eq(media.sealClaim, input.token),
+                ),
+            ),
+        )
+        .returning({ id: media.id });
+    return rows.length > 0;
+}
+
 export type ReplaceContent = {
     /** `main.{ext}`, or `main.webp` when seal converted it. */
     fileName: string;
@@ -93,8 +129,9 @@ export type ReplaceCommit =
 
 /**
  * Commits a replacement upload's seal in one transaction: checks the
- * upload's seal claim, locks the media it replaces, gives that media the
- * new content's details, and drops its old derivatives. The upload's own
+ * upload's seal claim, locks the media it replaces and checks the seal
+ * still holds its claim too, gives that media the new content's details
+ * and a new content version, and drops its old derivatives. The upload's own
  * row stays, marked replaced, so a retried seal answers with the replaced
  * media; it no longer counts toward storage. `inTransaction` runs last, in
  * the same transaction, with the replaced media's row ID.
@@ -134,6 +171,9 @@ export async function commitReplace(input: {
             )
             .for("update");
         if (!target) return { status: "target_gone" };
+        // Another replacement took over an expired claim, and may have
+        // written to the media's files since.
+        if (target.sealClaim !== input.token) return { status: "busy" };
         if (await isMediaBusy(tx, target.id)) return { status: "busy" };
 
         const oldDerivatives = await listDerivatives(tx, target.id);
@@ -152,6 +192,9 @@ export async function commitReplace(input: {
                 metadata: content.metadata,
                 processingStatus: content.processingStatus,
                 processingError: content.processingError ?? null,
+                contentVersion: sql`${media.contentVersion} + 1`,
+                sealClaim: null,
+                sealingUntil: null,
                 updatedAt: new Date(),
             })
             .where(eq(media.id, target.id));

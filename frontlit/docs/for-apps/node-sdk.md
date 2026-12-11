@@ -93,7 +93,7 @@ Keeps a temporary upload. Returns the media with its final `file` URL, which cha
 const media = await medialit.replace(mediaId, "./photo-v2.jpg");
 ```
 
-Replaces a sealed file's content: it uploads the new file and seals it. The file keeps its `mediaId`, URLs, path, caption and access, and gets a new thumbnail, `size` and `sha256`. The new file must have the same extension. It fails with `409` while the file is still processing. The options are `fileName`, `mimeType` and `processing`. See [Update files in place](/docs/concepts#update-files-in-place).
+Replaces a sealed file's content: it uploads the new file and seals it. The file keeps its `mediaId`, URLs, path, caption and access, and gets a new thumbnail, `size` and `sha256`. The new file must have the same extension. It fails with `409` while the file is still processing or another replacement of it is being sealed. The options are `fileName`, `mimeType` and `processing`. See [Update files in place](/docs/concepts#update-files-in-place).
 
 ## update
 

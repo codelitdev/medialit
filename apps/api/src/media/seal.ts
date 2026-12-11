@@ -55,6 +55,7 @@ import {
 import { recordWebpBusy } from "../operations/checks";
 import { PathTakenError, joinPath } from "./media-path";
 import {
+    claimReplaceTarget,
     claimSeal,
     commitReplace,
     commitSeal,
@@ -339,19 +340,40 @@ async function runSeal(
     const { signal } = controller;
     let lost = false;
     let committedOk = false;
+    // A replacement also claims the media it replaces before writing to its
+    // files, so two replacements of one media can't both write to them.
+    let targetClaimed = false;
+    let targetLost = false;
     const renew = async (): Promise<boolean> => {
-        if (lost) return false;
+        if (lost || targetLost) return false;
         if (committedOk) return true;
         const held = await renewSealClaim({
             mediaRowId,
             token,
             claimMs: config.claimMs,
         });
-        if (!held && !lost) {
-            lost = true;
-            controller.abort(new ClaimLost());
+        if (!held) {
+            if (!lost) {
+                lost = true;
+                controller.abort(new ClaimLost());
+            }
+            return false;
         }
-        return held;
+        if (target && targetClaimed) {
+            const targetHeld = await renewSealClaim({
+                mediaRowId: target.id,
+                token,
+                claimMs: config.claimMs,
+            });
+            if (!targetHeld) {
+                if (!targetLost) {
+                    targetLost = true;
+                    controller.abort(new MediaBusyError(target.mediaId));
+                }
+                return false;
+            }
+        }
+        return true;
     };
     const renewal = setInterval(() => {
         renew().catch((err) => {
@@ -374,7 +396,10 @@ async function runSeal(
     /** Copies to a final key, renewing the claim right before. */
     const fencedCopy = async (copy: CopyParams) => {
         await sealHooks.beforeSharedWrite?.(token, copy.destinationKey);
-        if (!(await renew())) throw new ClaimLost();
+        if (!(await renew())) {
+            if (targetLost && target) throw new MediaBusyError(target.mediaId);
+            throw new ClaimLost();
+        }
         finalKeys.push({
             Key: copy.destinationKey,
             Bucket: copy.destinationBucket || cloudBucket,
@@ -388,6 +413,14 @@ async function runSeal(
 
     try {
         await sealHooks.afterClaim?.(token);
+        if (target) {
+            targetClaimed = await claimReplaceTarget({
+                targetRowId: target.id,
+                token,
+                claimMs: config.claimMs,
+            });
+            if (!targetClaimed) throw new MediaBusyError(target.mediaId);
+        }
         const settings = await getMediaSettingsRecord(userId, appId);
         const tags = await sourceTags(privateMain);
 
@@ -700,6 +733,11 @@ async function runSeal(
                     : undefined,
         };
     } catch (err) {
+        if (target && targetClaimed) {
+            await releaseSealClaim({ mediaRowId: target.id, token }).catch(
+                () => {},
+            );
+        }
         await deleteQuietly(ownKeys, mediaId);
         const current = await getMedia({ userId, appId, mediaId }).catch(
             () => undefined,
@@ -710,6 +748,11 @@ async function runSeal(
             // replaced media's own files, so they stay.
             if (!target) await deleteQuietly(finalKeys, mediaId);
             throw new Error("Media not found");
+        }
+        if (target && targetLost && !lost) {
+            // Another replacement took over the replaced media.
+            await releaseSealClaim({ mediaRowId, token }).catch(() => {});
+            throw new MediaBusyError(target.mediaId);
         }
         if (lost || err instanceof ClaimLost) {
             // Another seal owns the final keys now; leave them alone.

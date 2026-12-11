@@ -440,6 +440,7 @@ describe("media hashes", () => {
                 mediaRowId: ids.rowId,
                 fileName: "main.webp",
                 mimeType: "image/png",
+                contentVersion: 0,
                 sha256: HASH_A,
             }),
             false,
@@ -449,6 +450,18 @@ describe("media hashes", () => {
                 mediaRowId: ids.rowId,
                 fileName: "main.png",
                 mimeType: "image/webp",
+                contentVersion: 0,
+                sha256: HASH_A,
+            }),
+            false,
+        );
+        // A replacement changed the content meanwhile, same name and type.
+        assert.equal(
+            await setMissingMediaSha256({
+                mediaRowId: ids.rowId,
+                fileName: "main.png",
+                mimeType: "image/png",
+                contentVersion: 1,
                 sha256: HASH_A,
             }),
             false,
@@ -458,6 +471,7 @@ describe("media hashes", () => {
                 mediaRowId: ids.rowId,
                 fileName: "main.png",
                 mimeType: "image/png",
+                contentVersion: 0,
                 sha256: HASH_A,
             }),
             true,
@@ -468,6 +482,7 @@ describe("media hashes", () => {
                 mediaRowId: ids.rowId,
                 fileName: "main.png",
                 mimeType: "image/png",
+                contentVersion: 0,
                 sha256: HASH_B,
             }),
             false,

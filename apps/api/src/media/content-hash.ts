@@ -206,10 +206,12 @@ export async function hashStoredMedia(
         mediaRowId,
         fileName: row.fileName,
         mimeType: row.mimeType,
+        contentVersion: row.contentVersion,
         sha256: result.sha256,
     });
     if (!stored) {
-        // A seal converted the file, which records its own hash.
+        // A seal converted the file, which records its own hash, or a
+        // replacement changed it, and queued a hash of the new content.
         const now = await getMediaRowForHashing(mediaRowId);
         return { sha256: now?.sha256 ?? null, reason: "changed" };
     }

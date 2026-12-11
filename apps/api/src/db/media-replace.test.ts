@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { before, describe, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
@@ -18,7 +19,9 @@ import {
 } from "./repository.js";
 import { listDerivatives, upsertDerivative } from "./derivatives.js";
 import {
+    claimReplaceTarget,
     commitReplace,
+    findReplaceTarget,
     isMediaBusy,
     updateMediaDetails,
     type ReplaceContent,
@@ -97,7 +100,8 @@ async function sealed(
     return { mediaId, rowId: record.id };
 }
 
-/** A finished replacement upload for `replaces`, claimed for seal. */
+/** A finished replacement upload for `replaces`, claimed for seal, with
+ * the media it replaces claimed for it as seal does before writing. */
 async function replacement(owner: Owner, replaces: string, size = 40) {
     count += 1;
     const mediaId = `upload-${count}`;
@@ -130,6 +134,21 @@ async function replacement(owner: Owner, replaces: string, size = 40) {
         claimMs: 60_000,
     });
     assert.equal(claim.status, "claimed");
+    const target = await findReplaceTarget({
+        userId: owner.user.id,
+        appId: owner.app.id,
+        mediaId: replaces,
+    });
+    if (target) {
+        assert.equal(
+            await claimReplaceTarget({
+                targetRowId: target.id,
+                token,
+                claimMs: 60_000,
+            }),
+            true,
+        );
+    }
     return {
         mediaId,
         token,
@@ -292,6 +311,75 @@ describe("commitReplace", () => {
             maxAttempts: 1,
         });
         assert.equal(await isMediaBusy(getDb(), target.rowId), true);
+    });
+
+    test("one replacement at a time holds the media, and commit frees it", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        const first = await replacement(owner, target.mediaId);
+        // The second upload can't claim the media while the first holds it.
+        assert.equal(
+            await claimReplaceTarget({
+                targetRowId: target.rowId,
+                token: "second",
+                claimMs: 60_000,
+            }),
+            false,
+        );
+        const result = await commitReplace({
+            uploadRowId: first.rowId,
+            token: first.token,
+            content,
+            inTransaction: async () => {},
+        });
+        assert.equal(result.status, "committed");
+        const [row] = await getDb()
+            .select()
+            .from(schema.media)
+            .where(eq(schema.media.id, target.rowId));
+        assert.equal(row.sealClaim, null);
+        assert.equal(row.sealingUntil, null);
+        assert.equal(row.contentVersion, 1);
+        assert.equal(
+            await claimReplaceTarget({
+                targetRowId: target.rowId,
+                token: "second",
+                claimMs: 60_000,
+            }),
+            true,
+        );
+    });
+
+    test("a replacement whose claim on the media was taken over can't commit", async () => {
+        const owner = await createOwner();
+        const target = await sealed(owner);
+        const stale = await replacement(owner, target.mediaId);
+        // Its claim expires, and another replacement takes the media.
+        await getDb()
+            .update(schema.media)
+            .set({ sealingUntil: new Date(Date.now() - 1000) })
+            .where(eq(schema.media.id, target.rowId));
+        assert.equal(
+            await claimReplaceTarget({
+                targetRowId: target.rowId,
+                token: "winner",
+                claimMs: 60_000,
+            }),
+            true,
+        );
+        const result = await commitReplace({
+            uploadRowId: stale.rowId,
+            token: stale.token,
+            content,
+            inTransaction: async () => {},
+        });
+        assert.equal(result.status, "busy");
+        const media = await getMediaRecord({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: target.mediaId,
+        });
+        assert.equal(media?.size, 100);
     });
 
     test("reports a deleted target and a lost claim", async () => {

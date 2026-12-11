@@ -294,7 +294,7 @@ router.post(
             }
         }
         #swagger.responses[404] = { description: 'Media not found' }
-        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing. The media stays temporary.' }
+        #swagger.responses[409] = { description: 'The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case); or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.' }
         #swagger.responses[500] = { description: 'Internal Server Error' }
         #swagger.responses[503] = {
             description: 'Another request is sealing this media and did not finish in time. Retry after the number of seconds in Retry-After; the retry returns the sealed media.',
