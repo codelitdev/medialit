@@ -4,6 +4,7 @@ import swagger from "../src/swagger_output.json";
 
 const expectedPaths = [
     "/health",
+    "/media/changes",
     "/media/create",
     "/media/delete/{mediaId}",
     "/media/get",

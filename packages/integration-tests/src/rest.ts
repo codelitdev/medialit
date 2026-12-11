@@ -577,6 +577,130 @@ export async function runIntegrationTests(
         log("PASS path: deleting frees the path");
     }
 
+    /** One call to the changes feed (issue #307). */
+    async function changes(body: JsonObject): Promise<{
+        changes: JsonObject[];
+        cursor: string;
+        hasMore: boolean;
+    }> {
+        const page = object(await api("media/changes", body));
+        assert(Array.isArray(page.changes), "changes must be an array");
+        assert.equal(typeof page.hasMore, "boolean");
+        return {
+            changes: page.changes.map((change) => object(change)),
+            cursor: text(page.cursor, "cursor"),
+            hasMore: page.hasMore as boolean,
+        };
+    }
+
+    /** Every change after `cursor` in `folder`, `limit` at a time. */
+    async function drainChanges(
+        folder: string,
+        cursor?: string,
+        limit = 100,
+    ): Promise<{ changes: JsonObject[]; cursor: string; pages: number }> {
+        const found: JsonObject[] = [];
+        let pages = 0;
+        for (;;) {
+            const page = await changes({
+                folder,
+                limit,
+                ...(cursor ? { cursor } : {}),
+            });
+            pages += 1;
+            found.push(...page.changes);
+            cursor = page.cursor;
+            if (!page.hasMore) return { changes: found, cursor, pages };
+        }
+    }
+
+    function describeChange(change: JsonObject): string {
+        if (change.type === "delete") {
+            return `delete ${text(change.originalFileName, "originalFileName")}`;
+        }
+        const media = object(change.media);
+        return `upsert ${text(media.originalFileName, "originalFileName")}`;
+    }
+
+    /** The changes feed (issue #307): sealed media and deletes in the
+     * order they happened, after a stored cursor. */
+    async function checkChanges(): Promise<void> {
+        const folder = `/${group}/Sync`;
+        const start = await drainChanges(folder);
+        assert.deepEqual(start.changes, []);
+
+        // Temp uploads stay out of the feed until sealed.
+        const one = await formUploadAt(folder, "One.png", 200);
+        assert.deepEqual(
+            (await drainChanges(folder, start.cursor)).changes,
+            [],
+        );
+        const oneSealed = await sealRunMedia(one);
+        const afterSeal = await drainChanges(folder, start.cursor);
+        assert.deepEqual(afterSeal.changes.map(describeChange), [
+            "upsert One.png",
+        ]);
+        const sealed = object(afterSeal.changes[0]!.media);
+        assert.equal(sealed.mediaId, one.mediaId);
+        assert.equal(sealed.group, folder);
+        // As seal left it, WebP or not.
+        assert.equal(sealed.size, oneSealed.size);
+        assert.equal(sealed.sha256, oneSealed.sha256);
+        assert.equal(typeof sealed.sha256, "string");
+        assert.ok(
+            !Number.isNaN(Date.parse(text(sealed.updatedAt, "updatedAt"))),
+        );
+        log("PASS changes: a sealed upload appears; temp uploads don't");
+
+        // A tus upload, then a delete, each after the last cursor.
+        const two = await tusFinish(await tusCreateAt(folder, "Two.png", 201));
+        await sealRunMedia(two);
+        await deleteRunMedia(text(one.mediaId, "mediaId"));
+        const next = await drainChanges(folder, afterSeal.cursor);
+        assert.deepEqual(next.changes.map(describeChange), [
+            "upsert Two.png",
+            "delete One.png",
+        ]);
+        const deleted = next.changes[1]!;
+        assert.equal(deleted.mediaId, one.mediaId);
+        assert.equal(deleted.group, folder);
+        assert.ok(
+            !Number.isNaN(Date.parse(text(deleted.deletedAt, "deletedAt"))),
+        );
+        log("PASS changes: tus uploads and deletes follow, in order");
+
+        // One change per page gives the same changes, each once.
+        const paged = await drainChanges(folder, start.cursor, 1);
+        assert.deepEqual(paged.changes.map(describeChange), [
+            "upsert Two.png",
+            "delete One.png",
+        ]);
+        assert.equal(paged.pages, 2);
+        assert.deepEqual((await drainChanges(folder, next.cursor)).changes, []);
+        log("PASS changes: paging returns each change once");
+
+        await request(
+            url("media/changes"),
+            {
+                method: "POST",
+                headers: {
+                    "x-medialit-apikey": apiKey!,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify({ cursor: "not-a-cursor" }),
+            },
+            400,
+        );
+        await deleteRunMedia(text(two.mediaId, "mediaId"));
+        assert.deepEqual(
+            (await drainChanges(folder, next.cursor)).changes.map(
+                describeChange,
+            ),
+            ["delete Two.png"],
+        );
+        log("PASS changes: a bad cursor is refused (400)");
+    }
+
     /** The /settings/webhooks routes. A 400 means the URL was refused. */
     function webhookClient(): WebhookClient {
         async function call(action: string, body: JsonObject) {
@@ -750,6 +874,7 @@ export async function runIntegrationTests(
         assert.deepEqual(await list({ group }), []);
 
         await checkPaths();
+        await checkChanges();
 
         await checkWebhooks(webhookClient(), group, log);
     } catch (error) {

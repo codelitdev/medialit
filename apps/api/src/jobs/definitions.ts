@@ -13,6 +13,7 @@ import {
     derivativeJobDefinitions,
 } from "../media/derivatives";
 import { prune } from "./queue";
+import { pruneMediaChanges } from "../media/changes";
 import { posterJob } from "../media/poster";
 import { mp4Job } from "../media/mp4";
 import { hlsJob } from "../media/hls";
@@ -68,6 +69,13 @@ export const jobDefinitions: JobDefinition[] = [
         timeoutMs: 10 * 60 * 1000,
         handler: async () => prune(getDb()),
     },
+    {
+        type: "media.changes_prune",
+        class: "io",
+        maxAttempts: PERIODIC_ATTEMPTS,
+        timeoutMs: 10 * 60 * 1000,
+        handler: async () => pruneMediaChanges(),
+    },
     ...derivativeJobDefinitions,
     posterJob,
     mp4Job,
@@ -85,6 +93,8 @@ export const periodicJobs: PeriodicJob[] = [
     // storage within UPLOAD_STALE_MINUTES plus this interval.
     { type: "media.stale_upload_cleanup", everyMs: 15 * 60 * 1000 },
     { type: "jobs.prune", everyMs: HOUR_MS },
+    // Deletes older than the changes feed keeps them.
+    { type: "media.changes_prune", everyMs: HOUR_MS },
     // Settles media whose derivative jobs stopped without a result.
     { type: PROCESSING_RECONCILE_JOB, everyMs: 5 * 60 * 1000 },
     // Hashes media uploaded before hashes, and any an upload couldn't.

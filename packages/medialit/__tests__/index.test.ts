@@ -1,6 +1,6 @@
 import { describe, test, mock, beforeEach } from "node:test";
 import assert from "node:assert";
-import { MediaLit } from "../src";
+import { CursorExpiredError, MediaLit } from "../src";
 import { Readable } from "stream";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
@@ -281,6 +281,74 @@ describe("MediaLit", () => {
                 access: "public",
                 group: "images",
             });
+        });
+    });
+
+    describe("changes", () => {
+        test("posts the cursor and returns the page", async () => {
+            const page = {
+                changes: [
+                    {
+                        type: "delete",
+                        mediaId: "m1",
+                        originalFileName: "a.png",
+                        deletedAt: "2026-01-01T00:00:00.000Z",
+                    },
+                ],
+                cursor: "next",
+                hasMore: false,
+            };
+            const fetchMock = mock.fn(
+                async () =>
+                    ({
+                        ok: true,
+                        status: 200,
+                        json: async () => page,
+                    }) as Response,
+            );
+            global.fetch = fetchMock;
+
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            const result = await client.changes({
+                cursor: "abc",
+                folder: "/photos",
+            });
+            assert.deepStrictEqual(result, page);
+            const [url, init] = fetchMock.mock.calls[0]
+                .arguments as unknown as [string, RequestInit];
+            assert.ok(url.endsWith("/media/changes"));
+            assert.strictEqual(init.method, "POST");
+            assert.deepStrictEqual(JSON.parse(init.body as string), {
+                cursor: "abc",
+                folder: "/photos",
+            });
+        });
+
+        test("an expired cursor throws CursorExpiredError", async () => {
+            global.fetch = mock.fn(
+                async () =>
+                    ({
+                        ok: false,
+                        status: 410,
+                        json: async () => ({
+                            error: "cursor_expired",
+                            message: "too old",
+                        }),
+                    }) as Response,
+            );
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            await assert.rejects(
+                client.changes({ cursor: "old" }),
+                (err: Error) =>
+                    err instanceof CursorExpiredError &&
+                    err.message === "too old",
+            );
         });
     });
 

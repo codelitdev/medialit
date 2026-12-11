@@ -6,6 +6,10 @@ import {
     type MediaMetadata,
     type MediaProcessing,
 } from "@medialit/models";
+import {
+    MEDIA_CHANGES_DEFAULT_LIMIT,
+    MEDIA_CHANGES_MAX_LIMIT,
+} from "../config/constants";
 
 export const uploadMediaSchema = Joi.object({
     caption: Joi.string().optional().allow(""),
@@ -51,6 +55,24 @@ export const getMediaSchema = Joi.object({
         .allow("")
         .description(
             "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`.",
+        ),
+});
+
+export const mediaChangesSchema = Joi.object({
+    cursor: Joi.string()
+        .max(2048)
+        .description(
+            "The cursor from the last response. Leave it out to start from the beginning: every sealed media, then what changes after",
+        ),
+    limit: Joi.number()
+        .integer()
+        .min(1)
+        .max(MEDIA_CHANGES_MAX_LIMIT)
+        .default(MEDIA_CHANGES_DEFAULT_LIMIT),
+    folder: Joi.string()
+        .max(1024)
+        .description(
+            "Only changes in this folder or a folder below it, ignoring case, matched like the folder filter of POST /media/get",
         ),
 });
 
@@ -181,6 +203,35 @@ export const mediaListItemResponseSchema = Joi.object<MediaListItemResponse>({
     caption: Joi.string().optional().allow(""),
     group: Joi.string().optional(),
     createdAt: Joi.date().iso().required(),
+});
+
+export const mediaChangesResponseSchema = Joi.object({
+    changes: Joi.array()
+        .items(
+            Joi.object({
+                type: Joi.string().valid("upsert", "delete").required(),
+                media: (mediaListItemResponseSchema as Joi.ObjectSchema)
+                    .keys({ updatedAt: Joi.date().iso().required() })
+                    .description(
+                        "For an upsert: the media as it is now. Its file and derivatives come from POST /media/get/{mediaId}.",
+                    ),
+                mediaId: Joi.string().description("For a delete"),
+                group: Joi.string().description(
+                    "For a delete: the group the media left. Absent when it had none.",
+                ),
+                originalFileName: Joi.string().description(
+                    "For a delete: the file name the media left",
+                ),
+                deletedAt: Joi.date().iso().description("For a delete"),
+            }),
+        )
+        .required(),
+    cursor: Joi.string()
+        .required()
+        .description("Send this next time to get the changes after these"),
+    hasMore: Joi.boolean()
+        .required()
+        .description("More changes follow; ask again at once with `cursor`"),
 });
 
 export const mediaCountResponseSchema = Joi.object({
