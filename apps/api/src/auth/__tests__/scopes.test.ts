@@ -11,6 +11,7 @@ const READ_ONLY_TOOLS = new Set([
     "get_total_storage",
     "get_media_settings",
     "list_webhooks",
+    "list_trash",
     "whoami",
 ]);
 
@@ -42,7 +43,7 @@ test("tools marked read-only are exactly the read tools", () => {
 
 test("every MCP tool rejects a token without its scope", async () => {
     const tools = medialitMcpTools();
-    assert.equal(tools.length, 17);
+    assert.equal(tools.length, 21);
     for (const tool of tools) {
         const scope = READ_ONLY_TOOLS.has(tool.name)
             ? "data:read"
