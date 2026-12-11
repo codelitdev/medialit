@@ -43,10 +43,30 @@ export async function createTestPostgres(admin: string): Promise<TestPostgres> {
         db,
         drop: async () => {
             await pool.end();
+            // pg-pool's end() resolves before its connections have closed,
+            // and so does a test's own pool. FORCE would kill those
+            // connections, and a pool without an error listener throws.
+            await waitForConnectionsToClose(adminPool, name);
             await adminPool.query(
                 `DROP DATABASE IF EXISTS ${name} WITH (FORCE)`,
             );
             await adminPool.end();
         },
     };
+}
+
+/** Waits up to 5 seconds for every connection to `database` to close. */
+async function waitForConnectionsToClose(
+    adminPool: pg.Pool,
+    database: string,
+): Promise<void> {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+        const { rows } = await adminPool.query(
+            "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = $1",
+            [database],
+        );
+        if (rows[0].n === 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+    }
 }
