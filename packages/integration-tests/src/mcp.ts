@@ -590,15 +590,28 @@ export async function runMcpIntegrationTests(
         // open by another request, which a live API can't do on demand. It
         // is covered in apps/api/src/mcp/__tests__/routes.test.ts, which
         // holds the claim in the database.
-        // The override is accepted for any media; it only changes what a
-        // video gets (pipelines-phase-2.md, D9).
+        // videoStreaming is accepted for any media; it only changes what a
+        // video gets (pipelines-phase-2.md, D9). useWebP: false keeps the
+        // image as uploaded whatever the app's setting (issue #330).
+        // WebP on for the app, so the override is what keeps the PNG.
+        const settingsAtSeal = await getMediaSettings();
+        settingsToRestore = settingsAtSeal;
+        await updateMediaSettings({ ...settingsAtSeal, useWebP: true });
         const sealed = await client.callTool("seal_media", {
             mediaId,
             confirm: true,
-            processing: { videoStreaming: "off" },
+            processing: { videoStreaming: "off", useWebP: false },
         });
+        await restoreMediaSettings();
         assert.equal(sealed.mediaId, mediaId);
         assert.equal(sealed.access, "private");
+        assert.equal(sealed.mimeType, "image/png");
+        assert.equal(sealed.size, png.length);
+        assert.equal(
+            sealed.sha256,
+            sha256(png),
+            "useWebP: false keeps the hash",
+        );
         const sealedAgain = await client.callTool("seal_media", {
             mediaId,
             confirm: true,
@@ -618,13 +631,10 @@ export async function runMcpIntegrationTests(
             (await list(group)).map((item) => item.mediaId),
             [mediaId],
         );
-        // Media the account converts to WebP carries the WebP's hash.
+        // Sealed with useWebP: false, it keeps the upload's hash.
         const sealedHash = text(retrieved.sha256, "sha256");
-        assert.match(sealedHash, /^[0-9a-f]{64}$/);
-        assert.equal(
-            sealedHash === sha256(png),
-            retrieved.mimeType === "image/png",
-        );
+        assert.equal(sealedHash, sha256(png));
+        assert.equal(retrieved.mimeType, "image/png");
         const byHash = await client.callTool("list_media", {
             group,
             sha256: sealedHash.toUpperCase(),
