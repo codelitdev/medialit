@@ -1,6 +1,6 @@
 [package]
 name = "medialit-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "MediaLit desktop sync"
 edition = "2021"
 publish = false
