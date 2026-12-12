@@ -13,8 +13,8 @@ import type {
     WebhookEndpoint,
     WebhookEvent,
 } from "medialit";
-import { loadCredentials, saveCredentials } from "./credentials";
-import { authorize, discover, register, revoke } from "./oauth";
+import { signIn, signOut } from "@medialit/auth";
+import { credentialStore, loadCredentials } from "./credentials";
 import { getClient, resolveEndpoint } from "./session";
 
 export interface Flags {
@@ -47,26 +47,13 @@ export interface Flags {
 
 export async function login(flags: Flags): Promise<void> {
     const endpoint = await resolveEndpoint(flags.endpoint);
-    const metadata = await discover(endpoint);
-    const credentials = await loadCredentials();
-    const previous = credentials.servers[endpoint];
-
-    const clientId = previous?.clientId || (await register(metadata));
-    const tokens = await authorize(metadata, clientId, (url) => {
-        log(`Opening your browser to log in to ${endpoint}.`);
-        log(`If it doesn't open, visit:\n\n  ${url}\n`);
-        if (flags.browser !== false) openBrowser(url);
+    const tokens = await signIn(credentialStore(), endpoint, {
+        openUrl: (url) => {
+            log(`Opening your browser to log in to ${endpoint}.`);
+            log(`If it doesn't open, visit:\n\n  ${url}\n`);
+            if (flags.browser !== false) openBrowser(url);
+        },
     });
-
-    credentials.servers[endpoint] = {
-        clientId,
-        tokenEndpoint: metadata.tokenEndpoint,
-        revocationEndpoint: metadata.revocationEndpoint,
-        resource: metadata.resource,
-        ...tokens,
-    };
-    credentials.current = endpoint;
-    await saveCredentials(credentials);
 
     output(flags, { endpoint, email: tokens.email, appId: tokens.appId }, () =>
         [
@@ -81,24 +68,7 @@ export async function login(flags: Flags): Promise<void> {
 
 export async function logout(flags: Flags): Promise<void> {
     const endpoint = await resolveEndpoint(flags.endpoint);
-    const credentials = await loadCredentials();
-    const server = credentials.servers[endpoint];
-    if (server?.refreshToken && server.revocationEndpoint) {
-        await revoke(server.revocationEndpoint, {
-            clientId: server.clientId,
-            token: server.refreshToken,
-        }).catch(() => undefined);
-    }
-    if (server) {
-        // Keep the registration so the next login doesn't register again.
-        credentials.servers[endpoint] = {
-            clientId: server.clientId,
-            tokenEndpoint: server.tokenEndpoint,
-            revocationEndpoint: server.revocationEndpoint,
-            resource: server.resource,
-        };
-        await saveCredentials(credentials);
-    }
+    await signOut(credentialStore(), endpoint);
     output(flags, { endpoint }, () => `Logged out of ${endpoint}.`);
 }
 

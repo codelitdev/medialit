@@ -6,7 +6,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
-import { authorize, discover, refresh, register } from "../src/oauth";
+import { authorize, discover, refresh, register } from "@medialit/auth";
 import { loadCredentials, saveCredentials } from "../src/credentials";
 import { getClient } from "../src/session";
 

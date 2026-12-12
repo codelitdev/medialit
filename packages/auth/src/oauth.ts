@@ -49,16 +49,34 @@ export async function discover(endpoint: string): Promise<ServerMetadata> {
     };
 }
 
-/** Registers the CLI as a native app that redirects to a loopback address. */
-export async function register(metadata: ServerMetadata): Promise<string> {
+/** How a client names itself to the server and to the user. */
+export interface ClientInfo {
+    /** Shown on the consent screen and in the account's list of apps. */
+    clientName: string;
+    /** Where the user goes back to after the browser step. */
+    returnTo: string;
+}
+
+export const CLI_CLIENT: ClientInfo = {
+    clientName: "MediaLit CLI",
+    returnTo: "your terminal",
+};
+
+/** Registers a native app that redirects to a loopback address. */
+export async function register(
+    metadata: ServerMetadata,
+    client: ClientInfo = CLI_CLIENT,
+): Promise<string> {
     if (!metadata.registrationEndpoint) {
-        throw new Error("This server does not let the CLI register itself");
+        throw new Error(
+            `This server does not let ${client.clientName} register itself`,
+        );
     }
     const response = await fetch(metadata.registrationEndpoint, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-            client_name: "MediaLit CLI",
+            client_name: client.clientName,
             application_type: "native",
             // The server accepts any port on a loopback redirect (RFC 8252).
             redirect_uris: [`http://127.0.0.1${CALLBACK_PATH}`],
@@ -71,7 +89,7 @@ export async function register(metadata: ServerMetadata): Promise<string> {
     const body = await readJson(response);
     if (!response.ok || !body.client_id) {
         throw new Error(
-            `Could not register the CLI: ${errorMessage(body, response)}`,
+            `Could not register ${client.clientName}: ${errorMessage(body, response)}`,
         );
     }
     return body.client_id;
@@ -85,12 +103,13 @@ export async function authorize(
     metadata: ServerMetadata,
     clientId: string,
     openUrl: (url: string) => void,
+    client: ClientInfo = CLI_CLIENT,
 ): Promise<Tokens> {
     const verifier = base64url(randomBytes(32));
     const challenge = base64url(createHash("sha256").update(verifier).digest());
     const state = base64url(randomBytes(16));
 
-    const callback = await listenForCallback(state);
+    const callback = await listenForCallback(state, client);
     const redirectUri = `http://127.0.0.1:${callback.port}${CALLBACK_PATH}`;
     const url = new URL(metadata.authorizationEndpoint);
     url.search = new URLSearchParams({
@@ -166,7 +185,7 @@ export async function revoke(
     });
 }
 
-async function listenForCallback(state: string) {
+async function listenForCallback(state: string, client: ClientInfo) {
     let settle: { resolve(code: string): void; reject(err: Error): void };
     const code = new Promise<string>((resolve, reject) => {
         settle = { resolve, reject };
@@ -181,7 +200,12 @@ async function listenForCallback(state: string) {
         const error = url.searchParams.get("error");
         const received = url.searchParams.get("code");
         if (error || !received || url.searchParams.get("state") !== state) {
-            respond(res, 400, "Login failed. Return to your terminal.");
+            respond(
+                res,
+                400,
+                client,
+                `Login failed. Return to ${client.returnTo}.`,
+            );
             settle.reject(
                 new Error(
                     url.searchParams.get("error_description") ||
@@ -191,7 +215,7 @@ async function listenForCallback(state: string) {
             );
             return;
         }
-        respond(res, 200, "You're logged in. You can close this tab.");
+        respond(res, 200, client, "You're logged in. You can close this tab.");
         settle.resolve(received);
     });
     await new Promise<void>((resolve) =>
@@ -210,13 +234,22 @@ async function listenForCallback(state: string) {
     return { port: (server.address() as AddressInfo).port, code };
 }
 
-function respond(res: http.ServerResponse, status: number, message: string) {
+function respond(
+    res: http.ServerResponse,
+    status: number,
+    client: ClientInfo,
+    message: string,
+) {
     res.writeHead(status, { "content-type": "text/html; charset=utf-8" });
     res.end(
-        `<!doctype html><title>MediaLit CLI</title>` +
+        `<!doctype html><title>${escapeHtml(client.clientName)}</title>` +
             `<body style="font-family:system-ui;display:grid;place-items:center;height:90vh">` +
-            `<p>${message}</p></body>`,
+            `<p>${escapeHtml(message)}</p></body>`,
     );
+}
+
+function escapeHtml(text: string): string {
+    return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 async function requestTokens(
