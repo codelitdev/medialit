@@ -137,6 +137,10 @@ MEDIALIT_APIKEY="$api_key" MEDIALIT_SERVER="http://localhost:${api_port}" \
     MEDIALIT_EXPECTED_MAX_STORAGE="$MAX_STORAGE_ALLOWED_NOT_SUBSCRIBED" \
     bun --filter @medialit/integration-tests test:all
 
+echo "--- Running the sync engine tests"
+MEDIALIT_APIKEY="$api_key" MEDIALIT_SERVER="http://localhost:${api_port}" \
+    bun --filter @medialit/sync-core test:integration
+
 echo "--- Checking that the worker ran the periodic cleanup jobs"
 for type in uploads.tus_cleanup media.temp_cleanup media.stale_upload_cleanup jobs.prune; do
     ran=""
