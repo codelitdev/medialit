@@ -1,0 +1,29 @@
+{
+    "name": "@medialit/desktop",
+    "version": "0.1.0",
+    "private": true,
+    "description": "MediaLit for Windows and macOS: keeps a folder in sync with a MediaLit app, from the tray or the menu bar",
+    "type": "module",
+    "license": "MIT",
+    "scripts": {
+        "build:sidecar": "bun scripts/build-sidecar.ts",
+        "build:ui": "bun scripts/build-ui.ts",
+        "dev": "bun run build:sidecar && bun run build:ui && tauri dev",
+        "build": "bun run build:sidecar && bun run build:ui && tauri build",
+        "test": "bun test ./__tests__",
+        "typecheck": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@medialit/auth": "workspace:*",
+        "@medialit/sync-core": "workspace:*",
+        "@tauri-apps/api": "^2.0.0",
+        "@tauri-apps/plugin-autostart": "^2.0.0",
+        "@tauri-apps/plugin-dialog": "^2.0.0"
+    },
+    "devDependencies": {
+        "@tauri-apps/cli": "^2.0.0",
+        "@types/bun": "^1.2.0",
+        "typescript": "^5.0.0"
+    },
+    "packageManager": "bun@1.4.4"
+}

@@ -135,6 +135,27 @@ describe("first sync", () => {
     });
 });
 
+describe("preview", () => {
+    test("reports the first round without changing anything", async () => {
+        await write("up.txt", "local");
+        await write("both.txt", "mine");
+        remote.put("down.txt", "remote!");
+        remote.put("both.txt", "theirs");
+        remote.calls = [];
+        const preview = await engine.preview();
+        expect(preview.uploads).toBe(1);
+        expect(preview.downloads).toBe(1);
+        expect(preview.conflicts).toBe(1);
+        expect(preview.remoteDeletes + preview.localDeletes).toBe(0);
+        expect(preview.bytesUp).toBe(5 + 4);
+        expect(preview.bytesDown).toBe(7 + 6);
+        expect(remote.calls.every((c) => c.startsWith("changes"))).toBe(true);
+        expect(await listLocal()).toEqual(["both.txt", "up.txt"]);
+        await engine.syncOnce();
+        await expectInSync();
+    });
+});
+
 describe("edits", () => {
     test("a local edit replaces the file, keeping its ID", async () => {
         await write("a.txt", "v1");
@@ -441,6 +462,29 @@ describe("scheduling", () => {
         expect(rounds).toBeGreaterThanOrEqual(2);
         expect(rounds).toBeLessThanOrEqual(6);
         await waitFor(() => remote.byPath("growing.bin") !== undefined);
+    });
+
+    test("resuming syncs what changed while paused", async () => {
+        await engine.stop();
+        engine = makeEngine({ settleMs: 100, pollIntervalMs: 60_000 });
+        await write("kept.txt", "one");
+        engine.start();
+        await waitFor(() => remote.byPath("kept.txt") !== undefined);
+        await waitFor(() => engine.status.state === "idle");
+        engine.pause();
+        await write("kept.txt", "second");
+        await write("added.txt", "new");
+        // What the folder watcher does when files change while paused.
+        engine.syncSoon();
+        await new Promise((r) => setTimeout(r, 300));
+        expect(remote.byPath("added.txt")).toBeUndefined();
+        engine.resume();
+        await waitFor(() => remote.byPath("added.txt") !== undefined);
+        await waitFor(
+            () =>
+                remote.byPath("kept.txt")?.bytes.length === 6 &&
+                engine.status.state === "idle",
+        );
     });
 });
 

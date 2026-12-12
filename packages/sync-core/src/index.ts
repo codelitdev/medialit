@@ -5,6 +5,7 @@ export {
     type FileIssue,
     type SyncEngineOptions,
     type SyncEvents,
+    type SyncPreview,
     type SyncResult,
     type SyncStatus,
 } from "./engine";
