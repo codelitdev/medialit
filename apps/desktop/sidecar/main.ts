@@ -204,8 +204,10 @@ function makeEngine(report = true): SyncEngine {
             });
         }
     });
-    created.on("issue", (issue) => {
-        issues = [...issues, issue].slice(-200);
+    // Each round reports every file it could not sync, so one that has
+    // since synced, been renamed or been deleted drops off the list.
+    created.on("issues", (list) => {
+        issues = list.slice(0, 200);
         publish();
     });
     return created;

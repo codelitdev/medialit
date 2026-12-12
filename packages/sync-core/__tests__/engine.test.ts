@@ -154,6 +154,14 @@ describe("preview", () => {
         await engine.syncOnce();
         await expectInSync();
     });
+
+    test("counts files still being written", async () => {
+        engine = makeEngine({ settleMs: 60_000 });
+        await writeFile(join(root, "growing.mp4"), "partial");
+        const preview = await engine.preview();
+        expect(preview.uploads).toBe(0);
+        expect(preview.waiting).toBe(1);
+    });
 });
 
 describe("edits", () => {
@@ -427,6 +435,17 @@ describe("paths", () => {
         await engine.syncOnce();
         expect(await listLocal()).toEqual(["ok.txt"]);
         expect(issues).toEqual(["notes/a:b.txt"]);
+    });
+
+    test("reports each round's issues in full, so fixed ones drop off", async () => {
+        const bad = remote.put("notes/a:b.txt", "x");
+        const lists: string[][] = [];
+        engine.on("issues", (list) => lists.push(list.map((i) => i.path)));
+        await engine.syncOnce();
+        remote.rename(bad.mediaId, "notes/a-b.txt");
+        await engine.syncOnce();
+        expect(lists).toEqual([["notes/a:b.txt"], []]);
+        expect(await listLocal()).toEqual(["notes/a-b.txt"]);
     });
 
     test("syncs into a MediaLit folder", async () => {

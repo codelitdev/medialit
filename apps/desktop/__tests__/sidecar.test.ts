@@ -126,6 +126,7 @@ describe("window text", () => {
             moves: 0,
             bytesUp: 2048,
             bytesDown: 100,
+            waiting: 0,
             files: [],
             issues: [],
         };
@@ -142,6 +143,18 @@ describe("window text", () => {
                 conflicts: 0,
             }),
         ).toEqual(["This folder and MediaLit already match. Nothing to copy."]);
+        expect(
+            previewSummary({
+                ...preview,
+                uploads: 0,
+                downloads: 0,
+                conflicts: 0,
+                waiting: 2,
+            }),
+        ).toEqual([
+            "Nothing to copy yet.",
+            "2 files are still being written and will sync once finished.",
+        ]);
     });
 
     test("describes each status", () => {

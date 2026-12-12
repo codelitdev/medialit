@@ -26,8 +26,13 @@ export function previewSummary(preview: SyncPreview): string[] {
         preview.moves +
         preview.remoteDeletes +
         preview.localDeletes;
+    const waiting = preview.waiting
+        ? `${plural(preview.waiting, "file is", "files are")} still being written and will sync once finished.`
+        : null;
     if (!changes) {
-        return ["This folder and MediaLit already match. Nothing to copy."];
+        return waiting
+            ? ["Nothing to copy yet.", waiting]
+            : ["This folder and MediaLit already match. Nothing to copy."];
     }
     lines.push(
         `${plural(preview.uploads, "file")} to upload (${formatBytes(preview.bytesUp)}), ${plural(preview.downloads, "file")} to download (${formatBytes(preview.bytesDown)}).`,
@@ -48,6 +53,7 @@ export function previewSummary(preview: SyncPreview): string[] {
             `${plural(preview.localDeletes, "file")} to move to this computer's trash.`,
         );
     }
+    if (waiting) lines.push(waiting);
     return lines;
 }
 

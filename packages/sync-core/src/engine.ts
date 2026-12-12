@@ -114,6 +114,8 @@ export interface SyncPreview {
     moves: number;
     bytesUp: number;
     bytesDown: number;
+    /** Files still being written, left for a later round. */
+    waiting: number;
     files: Activity[];
     issues: FileIssue[];
 }
@@ -183,7 +185,11 @@ const MASS_DELETE_MIN = 5;
 export type SyncEvents = {
     status: [SyncStatus];
     activity: [Activity];
+    /** A file that could not be synced, the first time it comes up. */
     issue: [FileIssue];
+    /** Every file that could not be synced in the round just finished.
+     * Replaces the last list: a file missing from it synced or went away. */
+    issues: [FileIssue[]];
 };
 
 type Listener<K extends keyof SyncEvents> = (...args: SyncEvents[K]) => void;
@@ -198,6 +204,7 @@ export class SyncEngine {
             status: new Set(),
             activity: new Set(),
             issue: new Set(),
+            issues: new Set(),
         };
 
     on<K extends keyof SyncEvents>(
@@ -450,6 +457,7 @@ export class SyncEngine {
             moves: 0,
             bytesUp: 0,
             bytesDown: 0,
+            waiting: plan.waiting,
             files: [],
             issues: plan.issues,
         };
@@ -526,6 +534,7 @@ export class SyncEngine {
                 this.emit("issue", issue);
             }
         }
+        this.emit("issues", result.issues);
         this.lastSyncedAt = this.now();
         return result;
     }
@@ -574,10 +583,12 @@ export class SyncEngine {
         actions: Action[];
         issues: FileIssue[];
         pending: boolean;
+        waiting: number;
     }> {
         const actions: Action[] = [];
         const issues: FileIssue[] = [];
         let pending = false;
+        const waiting = new Set<string>();
 
         const base = index.allBase();
         const baseIds = new Set(base.map((entry) => entry.mediaId));
@@ -672,6 +683,7 @@ export class SyncEngine {
             }
             if (this.now().getTime() - file.mtimeMs < this.settleMs) {
                 pending = true;
+                waiting.add(key);
                 return null;
             }
             try {
@@ -909,7 +921,7 @@ export class SyncEngine {
         }
 
         actions.sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
-        return { actions, issues, pending };
+        return { actions, issues, pending, waiting: waiting.size };
     }
 
     private async execute(
