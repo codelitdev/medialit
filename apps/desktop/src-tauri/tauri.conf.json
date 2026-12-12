@@ -26,6 +26,8 @@
     "bundle": {
         "active": true,
         "targets": ["nsis", "dmg", "app"],
+        "publisher": "CodeLit",
+        "copyright": "© CodeLit",
         "icon": [
             "icons/32x32.png",
             "icons/128x128.png",
@@ -35,6 +37,24 @@
         ],
         "externalBin": ["binaries/medialit-sync"],
         "category": "Productivity",
-        "shortDescription": "Keep a folder in sync with MediaLit"
+        "shortDescription": "Keep a folder in sync with MediaLit",
+        "createUpdaterArtifacts": true,
+        "windows": {
+            "nsis": {
+                "installMode": "currentUser",
+                "installerHooks": "./windows/installer-hooks.nsh"
+            }
+        }
+    },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1NEYwNDJFQUU2Mjk2MjMKUldRamxtS3VMZ1JQWldPMHBsbTFxdDBaTVRZUDJrOFdERkRoQVZvRGVDTTMrdFF2ZDVxZWVLNmYK",
+            "endpoints": [
+                "https://github.com/codelitdev/medialit/releases/download/desktop-latest/latest.json"
+            ],
+            "windows": {
+                "installMode": "passive"
+            }
+        }
     }
 }

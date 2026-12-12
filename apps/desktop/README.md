@@ -34,3 +34,44 @@ cd apps/desktop/src-tauri && cargo test
 pass `--target <triple>` to build for another. Data lives in the app's data
 folder (`%APPDATA%\dev.codelit.medialit.desktop` on Windows,
 `~/Library/Application Support/dev.codelit.medialit.desktop` on macOS).
+
+## Install, update and uninstall
+
+Installers are published as GitHub releases named `desktop-v<version>`. On
+Windows, `MediaLit_<version>_x64-setup.exe` installs for the current user
+into `%LOCALAPPDATA%\MediaLit`, with no administrator rights.
+
+Installed copies look for a new version a minute after they start and then
+every six hours, at the `latest.json` on the `desktop-latest` release. They
+download it in the background and offer "Restart to update" in the tray menu
+and under About in the settings window; the installer then restarts the app.
+Updates are signed, and the app installs only those that match the public key
+in `src-tauri/tauri.conf.json`. Development builds do not update themselves.
+
+Uninstalling removes the app and its start-at-login entry. It never touches
+the synced folder, and it removes the app's settings and sync index only if
+you tick "Delete the application data".
+
+## Release
+
+1. Bump the version in `package.json`, `src-tauri/tauri.conf.json` and
+   `src-tauri/Cargo.toml`, and merge.
+2. Tag that commit `desktop-v<version>` and push the tag.
+
+`.github/workflows/desktop-release.yml` checks that the tag matches all three
+versions, builds and signs the installer, publishes the release, and only then
+updates `latest.json`, so installed copies update. It needs these secrets:
+
+- `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` sign
+  the updates. Keep a copy of the key somewhere safe: without it, installed
+  copies can never update again.
+- To sign the Windows binaries and installer with Azure Trusted Signing, so
+  SmartScreen does not warn, add the `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
+  and `AZURE_TENANT_ID` secrets and the `TRUSTED_SIGNING_ENDPOINT`,
+  `TRUSTED_SIGNING_ACCOUNT` and `TRUSTED_SIGNING_PROFILE` repository
+  variables. Without them the installer is built unsigned.
+
+The app icon comes from the official MediaLit logo in
+`@codelitdev/design-system`: `bun scripts/make-icon.ts icon-source.png`, then
+`bun x tauri icon icon-source.png -o src-tauri/icons` (delete the `android`
+and `ios` folders it adds).

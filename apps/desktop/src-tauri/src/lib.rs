@@ -2,7 +2,9 @@
 //! a settings window around the sync sidecar. The sidecar holds the sign-in,
 //! the settings and the sync engine; this side does only what needs the OS:
 //! the tray, opening URLs and folders, the recycle bin or Trash,
-//! notifications and start at login.
+//! notifications, start at login and updates.
+
+mod updates;
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -54,6 +56,30 @@ fn sidecar_send(app: AppHandle, message: Value) -> Result<(), String> {
 #[tauri::command]
 fn sidecar_state(app: AppHandle) -> Value {
     app.state::<Sidecar>().state.lock().unwrap().clone()
+}
+
+/// The app's version and any update waiting to be installed.
+#[tauri::command]
+fn update_info(app: AppHandle) -> Value {
+    json!({
+        "version": app.package_info().version.to_string(),
+        "ready": updates::ready_version(&app),
+    })
+}
+
+/// Looks for an update now, for the settings window.
+#[tauri::command]
+async fn check_updates(app: AppHandle) -> Result<Value, String> {
+    let found = updates::check(&app).await?;
+    refresh_tray(&app);
+    let mut info = update_info(app);
+    info["upToDate"] = json!(matches!(found, updates::Found::UpToDate));
+    Ok(info)
+}
+
+#[tauri::command]
+fn install_update_now(app: AppHandle) {
+    install_update(&app);
 }
 
 #[tauri::command]
@@ -243,8 +269,9 @@ fn update_tray<R: Runtime>(app: &AppHandle<R>, state: &Value) {
         .as_array()
         .map(|items| items.iter().take(5).map(activity_text).collect())
         .unwrap_or_default();
+    let update = updates::ready_version(app);
     let key = format!(
-        "{text}|{paused}|{signed_in}|{has_folder}|{}",
+        "{text}|{paused}|{signed_in}|{has_folder}|{update:?}|{}",
         recent.join("|")
     );
     {
@@ -259,7 +286,16 @@ fn update_tray<R: Runtime>(app: &AppHandle<R>, state: &Value) {
         return;
     };
     let _ = tray.set_tooltip(Some(format!("MediaLit: {text}")));
-    if let Ok(menu) = build_menu(app, &text, paused, signed_in, has_folder, &recent) {
+    let menu = build_menu(
+        app,
+        &text,
+        paused,
+        signed_in,
+        has_folder,
+        &recent,
+        update.as_deref(),
+    );
+    if let Ok(menu) = menu {
         let _ = tray.set_menu(Some(menu));
     }
 }
@@ -286,7 +322,14 @@ fn build_menu<R: Runtime>(
     signed_in: bool,
     has_folder: bool,
     recent: &[String],
+    update: Option<&str>,
 ) -> tauri::Result<Menu<R>> {
+    let update_item = match update {
+        Some(version) => {
+            MenuItemBuilder::with_id("install-update", format!("Restart to update to {version}"))
+        }
+        None => MenuItemBuilder::with_id("check-updates", "Check for updates"),
+    };
     let syncing = signed_in && has_folder;
     let mut activity = SubmenuBuilder::new(app, "Recent activity").enabled(!recent.is_empty());
     for (i, line) in recent.iter().enumerate() {
@@ -333,6 +376,7 @@ fn build_menu<R: Runtime>(
         .item(&activity.build()?)
         .separator()
         .item(&MenuItemBuilder::with_id("settings", "Settings…").build(app)?)
+        .item(&update_item.build(app)?)
         .item(&MenuItemBuilder::with_id("quit", "Quit MediaLit").build(app)?)
         .build()
 }
@@ -345,7 +389,9 @@ fn show_settings<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-fn quit<R: Runtime>(app: &AppHandle<R>) {
+/// Stops the sync service for good: for quitting, or so an update can
+/// replace it.
+fn stop_sidecar<R: Runtime>(app: &AppHandle<R>) {
     *app.state::<Sidecar>().quitting.lock().unwrap() = true;
     let _ = send(app, &json!({ "cmd": "quit" }));
     // Give the engine a moment to finish the file it is writing.
@@ -353,7 +399,78 @@ fn quit<R: Runtime>(app: &AppHandle<R>) {
     if let Some(child) = app.state::<Sidecar>().child.lock().unwrap().take() {
         let _ = child.kill();
     }
+}
+
+fn quit<R: Runtime>(app: &AppHandle<R>) {
+    stop_sidecar(app);
     app.exit(0);
+}
+
+fn notify<R: Runtime>(app: &AppHandle<R>, body: &str) {
+    let _ = app
+        .notification()
+        .builder()
+        .title("MediaLit")
+        .body(body)
+        .show();
+}
+
+/// Rebuilds the tray menu from the latest state, for changes the sidecar
+/// does not report, such as an update being ready.
+fn refresh_tray<R: Runtime>(app: &AppHandle<R>) {
+    app.state::<Sidecar>().tray_key.lock().unwrap().clear();
+    let state = app.state::<Sidecar>().state.lock().unwrap().clone();
+    update_tray(app, &state);
+}
+
+/// Looks for an update. A check the user asked for always says what it
+/// found; a background one speaks only when an update is ready.
+async fn check_for_update<R: Runtime>(app: AppHandle<R>, asked: bool) {
+    let had = updates::ready_version(&app);
+    match updates::check(&app).await {
+        Ok(updates::Found::Ready(version)) => {
+            refresh_tray(&app);
+            let _ = app.emit("update-ready", &version);
+            if asked || had.is_none() {
+                notify(
+                    &app,
+                    &format!(
+                        "MediaLit {version} is ready. Choose \"Restart to update\" in the MediaLit menu to install it."
+                    ),
+                );
+            }
+        }
+        Ok(updates::Found::UpToDate) if asked => notify(
+            &app,
+            &format!(
+                "MediaLit is up to date (version {}).",
+                app.package_info().version
+            ),
+        ),
+        Ok(_) => {}
+        Err(error) => {
+            eprintln!("update check failed: {error}");
+            if asked {
+                notify(&app, "Could not check for updates. Try again later.");
+            }
+        }
+    }
+}
+
+fn install_update<R: Runtime>(app: &AppHandle<R>) {
+    if let Err(error) = updates::install(app, || stop_sidecar(app)) {
+        eprintln!("update failed: {error}");
+        notify(
+            app,
+            "The update could not be installed. MediaLit keeps running the current version.",
+        );
+        // Bring the sync service back if it was stopped.
+        *app.state::<Sidecar>().quitting.lock().unwrap() = false;
+        if app.state::<Sidecar>().child.lock().unwrap().is_none() {
+            let _ = start_sidecar(app);
+        }
+        refresh_tray(app);
+    }
 }
 
 fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
@@ -381,6 +498,10 @@ fn on_menu<R: Runtime>(app: &AppHandle<R>, id: &str) {
         }
         "settings" => show_settings(app),
         "quit" => quit(app),
+        "check-updates" => {
+            tauri::async_runtime::spawn(check_for_update(app.clone(), true));
+        }
+        "install-update" => install_update(app),
         _ => {}
     }
 }
@@ -399,12 +520,17 @@ pub fn run() {
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
         ))
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Sidecar::default())
+        .manage(updates::Updates::default())
         .invoke_handler(tauri::generate_handler![
             sidecar_send,
             sidecar_state,
             open_folder,
-            open_url
+            open_url,
+            update_info,
+            check_updates,
+            install_update_now
         ])
         .setup(|app| {
             // A menu bar app on macOS: no Dock icon.
@@ -412,7 +538,7 @@ pub fn run() {
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
             let handle = app.handle().clone();
-            let menu = build_menu(&handle, "Starting…", false, false, false, &[])?;
+            let menu = build_menu(&handle, "Starting…", false, false, false, &[], None)?;
             TrayIconBuilder::with_id(TRAY_ID)
                 .icon(app.default_window_icon().cloned().expect("an app icon"))
                 .tooltip("MediaLit")
@@ -448,6 +574,18 @@ pub fn run() {
 
             if let Err(error) = start_sidecar(&handle) {
                 eprintln!("could not start the sync service: {error}");
+            }
+
+            // Development builds do not update themselves.
+            if !cfg!(debug_assertions) {
+                let app = handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(updates::FIRST_CHECK_AFTER);
+                    loop {
+                        tauri::async_runtime::block_on(check_for_update(app.clone(), false));
+                        std::thread::sleep(updates::CHECK_EVERY);
+                    }
+                });
             }
             Ok(())
         })
