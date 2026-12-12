@@ -9,6 +9,7 @@ import {
     updateMedia,
     getMediaCount,
     getMediaChanges,
+    getMediaFolders,
     getTotalSpaceOccupied,
     listTrash,
     restoreTrashed,
@@ -216,6 +217,37 @@ router.post(
     apikey,
     requireScope(DATA_READ_SCOPE),
     getMedia,
+);
+router.post(
+    "/folders",
+    /*
+        #swagger.tags = ['Media']
+        #swagger.summary = 'List Folders'
+        #swagger.description = 'The folders directly inside a folder, with how many files each holds. Folders come from the media groups: a file in `/photos/2026` puts `2026` inside `/photos`. To browse a folder, list its folders here and its files with POST /media/get and `subfolders: false`.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.requestBody = {
+            required: false,
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/MediaFoldersQuery' }
+                }
+            }
+        }
+        #swagger.responses[200] = {
+            description: 'Folders listed',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/MediaFoldersResponse' }
+                }
+            }
+        }
+        #swagger.responses[400] = { description: 'Bad Request' }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_READ_SCOPE),
+    getMediaFolders,
 );
 router.post(
     "/changes",

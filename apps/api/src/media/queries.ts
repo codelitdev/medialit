@@ -59,6 +59,8 @@ export async function getMediaCount({
     group,
     search,
     kind,
+    folder,
+    inFolder,
 }: {
     userId: string;
     appId: string;
@@ -66,6 +68,8 @@ export async function getMediaCount({
     group?: string;
     search?: string;
     kind?: GetPageProps["kind"];
+    folder?: string;
+    inFolder?: string;
 }): Promise<number> {
     return countMedia({
         userId: String(userId),
@@ -79,6 +83,8 @@ export async function getMediaCount({
         group,
         search,
         kind,
+        folder,
+        inFolder,
     });
 }
 
@@ -103,6 +109,7 @@ export async function getPaginatedMedia({
     kind,
     sha256,
     folder,
+    inFolder,
     sort,
 }: GetPageProps): Promise<
     Array<
@@ -128,6 +135,7 @@ export async function getPaginatedMedia({
         kind,
         sha256,
         folder,
+        inFolder,
         sort,
     });
 }

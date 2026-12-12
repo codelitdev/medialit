@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
     ArrowUpDown,
@@ -59,6 +59,9 @@ export default function MediaLibrary({
     initialSearch,
     initialKind,
     initialSort,
+    folder,
+    folders,
+    emptyMessage,
 }: {
     medias: MediaListItem[];
     appId: string;
@@ -67,6 +70,12 @@ export default function MediaLibrary({
     initialSearch: string;
     initialKind: FileKind;
     initialSort: SortMode;
+    /** The folder being browsed; null while searching every folder. */
+    folder: string | null;
+    /** Its breadcrumbs and folders, shown above its files. */
+    folders?: ReactNode;
+    /** Shown when no file is listed; null shows nothing. */
+    emptyMessage: string | null;
 }) {
     const pathname = usePathname();
     const router = useRouter();
@@ -91,7 +100,9 @@ export default function MediaLibrary({
     const navigateWithFilters = useCallback(
         (next: { search: string; kind: FileKind; sort: SortMode }) => {
             const params = new URLSearchParams();
+            // A search looks in every folder; otherwise stay in this one.
             if (next.search.trim()) params.set("q", next.search.trim());
+            else if (folder && folder !== "/") params.set("folder", folder);
             if (next.kind !== "all") params.set("kind", next.kind);
             if (next.sort !== "newest") params.set("sort", next.sort);
             const queryString = params.toString();
@@ -102,7 +113,7 @@ export default function MediaLibrary({
                 },
             );
         },
-        [pathname, router],
+        [folder, pathname, router],
     );
 
     useEffect(() => {
@@ -373,6 +384,8 @@ export default function MediaLibrary({
                 </DialogContent>
             </Dialog>
 
+            {folders}
+
             {filtered.length && layout === "list" ? (
                 <div className="file-table-box">
                     <table className="file-table">
@@ -426,11 +439,11 @@ export default function MediaLibrary({
                         />
                     ))}
                 </div>
-            ) : (
+            ) : emptyMessage ? (
                 <div className="file-empty-filter" role="status">
-                    No files match this search and filter.
+                    {emptyMessage}
                 </div>
-            )}
+            ) : null}
         </>
     );
 }

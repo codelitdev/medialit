@@ -6,6 +6,7 @@ import type { MedialitMcpContext } from "../../mcp/context.js";
 
 const READ_ONLY_TOOLS = new Set([
     "list_media",
+    "list_folders",
     "get_media",
     "get_media_count",
     "get_total_storage",
@@ -43,7 +44,7 @@ test("tools marked read-only are exactly the read tools", () => {
 
 test("every MCP tool rejects a token without its scope", async () => {
     const tools = medialitMcpTools();
-    assert.equal(tools.length, 21);
+    assert.equal(tools.length, 22);
     for (const tool of tools) {
         const scope = READ_ONLY_TOOLS.has(tool.name)
             ? "data:read"

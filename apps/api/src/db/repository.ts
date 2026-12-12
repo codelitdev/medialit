@@ -905,6 +905,70 @@ export function folderCondition(
     return sql`(lower(${group}) = lower(${folder}) or lower(${group}) like lower(${`${escapeLike(folder)}/%`}))`;
 }
 
+/** A media's folder as a path: its group with a leading slash and no
+ * trailing one, `/` for none. A free-text group such as `avatars` reads
+ * as the folder `/avatars`, so browsing by folder never hides a file. */
+function folderOf(group: SQL | AnyColumn = media.group): SQL {
+    return sql`coalesce(nullif(rtrim(case when left(${group}, 1) = '/' then ${group} else '/' || coalesce(${group}, '') end, '/'), ''), '/')`;
+}
+
+/** Media directly in `folder` (normalized), not in the folders below it,
+ * ignoring case. */
+export function inFolderCondition(folder: string): SQL {
+    return sql`lower(${folderOf()}) = lower(${folder})`;
+}
+
+export interface FolderEntry {
+    /** The folder's own name, as first written. */
+    name: string;
+    path: string;
+    /** Files in it and in the folders below it. */
+    files: number;
+    size: number;
+}
+
+/** At most this many folders are listed in one folder. */
+export const MAX_FOLDERS_LISTED = 1000;
+
+/** The folders directly inside `folder` (normalized), by name, ignoring
+ * case. Folders exist only through the files in them. */
+export async function listFolders(input: {
+    userId: string;
+    appId: string;
+    folder: string;
+}): Promise<FolderEntry[]> {
+    const prefix = input.folder === "/" ? "/" : `${input.folder}/`;
+    const child = sql`split_part(substr(${folderOf()}, char_length(${prefix}) + 1), '/', 1)`;
+    const rows = await getDb()
+        .select({
+            name: sql<string>`min(${child})`,
+            // As stored, not as asked: `/Photos` for a request for `/photos`.
+            path: sql<string>`min(left(${folderOf()}, char_length(${prefix})) || ${child})`,
+            files: sql<number>`count(*)::int`,
+            size: sql<number>`coalesce(sum(${media.size}), 0)::float8`,
+        })
+        .from(media)
+        .where(
+            and(
+                eq(media.userId, input.userId),
+                eq(media.appId, input.appId),
+                eq(media.temp, false),
+                isNull(media.trashedAt),
+                sql`lower(${folderOf()}) like lower(${`${escapeLike(prefix)}%`})`,
+                sql`${child} <> ''`,
+            ),
+        )
+        .groupBy(sql`lower(${child})`)
+        .orderBy(sql`lower(min(${child}))`)
+        .limit(MAX_FOLDERS_LISTED);
+    return rows.map((row) => ({
+        name: row.name,
+        path: row.path,
+        files: Number(row.files),
+        size: Number(row.size),
+    }));
+}
+
 /** The ID of the sealed media in the app at `folder` + `fileName`,
  * ignoring case and whether or not it asked for a unique path, or null.
  * Media with no group count as being at `/`.
@@ -1052,6 +1116,8 @@ export async function countMedia(input: {
     sha256?: string;
     /** Normalized folder; matches it and everything below, ignoring case. */
     folder?: string;
+    /** Normalized folder; only media directly in it, ignoring case. */
+    inFolder?: string;
 }): Promise<number> {
     const db = getDb();
     const filters = [
@@ -1075,6 +1141,7 @@ export async function countMedia(input: {
     if (input.kind) filters.push(mediaKindCondition(input.kind));
     if (input.sha256) filters.push(eq(media.sha256, input.sha256));
     if (input.folder) filters.push(folderCondition(input.folder));
+    if (input.inFolder) filters.push(inFolderCondition(input.inFolder));
     const [row] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(media)
@@ -1094,6 +1161,8 @@ export async function listMedia(input: {
     sha256?: string;
     /** Normalized folder; matches it and everything below, ignoring case. */
     folder?: string;
+    /** Normalized folder; only media directly in it, ignoring case. */
+    inFolder?: string;
     sort?: "newest" | "oldest" | "name" | "largest";
 }): Promise<MediaRecord[]> {
     const db = getDb();
@@ -1120,6 +1189,7 @@ export async function listMedia(input: {
     if (input.kind) filters.push(mediaKindCondition(input.kind));
     if (input.sha256) filters.push(eq(media.sha256, input.sha256));
     if (input.folder) filters.push(folderCondition(input.folder));
+    if (input.inFolder) filters.push(inFolderCondition(input.inFolder));
     const orderBy =
         input.sort === "oldest"
             ? asc(media.createdAt)

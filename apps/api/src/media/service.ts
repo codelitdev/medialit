@@ -159,6 +159,7 @@ async function getPage({
     kind,
     sha256,
     folder,
+    inFolder,
     sort,
 }: GetPageProps): Promise<MappedMedia[]> {
     const result = await getPaginatedMedia({
@@ -172,6 +173,7 @@ async function getPage({
         kind,
         sha256,
         folder,
+        inFolder,
         sort,
     });
     const mappedResult = result.map(

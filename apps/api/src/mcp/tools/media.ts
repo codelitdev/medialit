@@ -6,6 +6,7 @@ import { storageStats } from "../../billing/usage";
 import { NOT_ENOUGH_STORAGE, SUCCESS } from "../../config/strings";
 import type { MedialitMcpTool } from "../context";
 import { medialitTool } from "../tool";
+import { listFolders } from "@/db";
 import { notFound, toolError, versionMismatch } from "./errors";
 import { SEAL_IN_PROGRESS } from "../../media/seal";
 import {
@@ -74,6 +75,12 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 .describe(
                     "Only files whose group is this folder or below it, such as /photos for /photos and /photos/2026, ignoring case",
                 ),
+            subfolders: z
+                .boolean()
+                .optional()
+                .describe(
+                    "false lists only the files directly in folder (/ when folder is left out), not those in the folders below it; list those folders with list_folders",
+                ),
         }),
         outputSchema: mediaListSchema,
         annotations: { idempotentHint: true },
@@ -86,12 +93,52 @@ export const mediaTools = (): MedialitMcpTool[] => [
                 group: args.group,
                 recordsPerPage: args.limit || 10,
                 sha256: args.sha256?.toLowerCase(),
-                folder:
-                    args.folder === undefined
-                        ? undefined
-                        : normalizeFolderFilter(args.folder),
+                ...(args.subfolders === false
+                    ? { inFolder: normalizeFolderFilter(args.folder ?? "/") }
+                    : {
+                          folder:
+                              args.folder === undefined
+                                  ? undefined
+                                  : normalizeFolderFilter(args.folder),
+                      }),
             });
             return { mediaItems };
+        },
+    }),
+
+    medialitTool({
+        name: "list_folders",
+        title: "List folders",
+        risk: "read",
+        description:
+            "Lists the folders directly inside a folder (/ for the top), with how many files each holds and their size. Folders come from the files' groups: a file in /photos/2026 puts 2026 inside /photos. To browse a folder, call this, then list_media with folder and subfolders: false for its files.",
+        inputSchema: z.object({
+            folder: z
+                .string()
+                .max(1024)
+                .optional()
+                .describe("The folder to look in, such as /photos (default /)"),
+        }),
+        outputSchema: z.object({
+            folder: z.string(),
+            folders: z.array(
+                z.object({
+                    name: z.string(),
+                    path: z.string(),
+                    files: z.number(),
+                    size: z.number(),
+                }),
+            ),
+        }),
+        annotations: { idempotentHint: true },
+        async handler({ context, args }) {
+            const folder = normalizeFolderFilter(args.folder ?? "/");
+            const folders = await listFolders({
+                userId: String(context.userId),
+                appId: context.appId,
+                folder,
+            });
+            return { folder, folders };
         },
     }),
 

@@ -13,5 +13,7 @@ export default interface GetPageProps {
     sha256?: string;
     /** Normalized folder; matches it and below, ignoring case. */
     folder?: string;
+    /** Normalized folder; only media directly in it, ignoring case. */
+    inFolder?: string;
     sort?: "newest" | "oldest" | "name" | "largest";
 }

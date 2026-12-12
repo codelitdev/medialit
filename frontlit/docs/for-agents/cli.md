@@ -101,6 +101,7 @@ medialit ls                    # newest first, 20 at a time
 medialit ls --public --page 2
 medialit ls --group invoices
 medialit ls --dir /photos       # a folder and the folders below it
+medialit folders /photos       # the folders and files directly in a folder
 medialit get <id>              # prints the URL, a fresh one for private files
 medialit seal <id>
 medialit update <id> --path /photos/2027/beach.jpg   # move and rename

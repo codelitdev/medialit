@@ -124,8 +124,17 @@ Returns a paginated list of finalized (sealed) media items.
     - `access` _("public" | "private", optional)_: Filter by accessibility level.
     - `group` _(string, optional)_: Filter by custom group label.
     - `folder` _(string, optional)_: List a folder and the folders below it, such as `/photos`. Ignores case.
+    - `subfolders` _(boolean, optional)_: With `folder`, `false` lists only the files directly in it (default: `true`).
     - `sha256` _(string, optional)_: Filter by the SHA-256 of the file, in hex, to check whether a file is already uploaded.
 - **Output:** `{ mediaItems: Array, total: number, page: number }`
+
+#### `list_folders`
+
+Lists the folders directly in a folder, to browse files one level at a time.
+
+- **Inputs:**
+    - `folder` _(string, optional)_: The folder to look in, such as `/photos` (default: `/`). Ignores case.
+- **Output:** `{ folder, folders: [{ name, path, files, size }] }`: `files` and `size` count the folder and the folders below it.
 
 #### `get_media`
 

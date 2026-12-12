@@ -3,7 +3,12 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { headers } from "next/headers";
 import { auth } from "@/auth";
-import { getCount, getMediaFiles } from "./actions";
+import {
+    getCount,
+    getFolders,
+    getMediaFiles,
+    type FolderListing,
+} from "./actions";
 import { getAppSummary, type AppSummary } from "@/app/actions";
 import { cliNeedsEndpoint, getPublicApiBase } from "@/lib/api-base";
 import { formatAppStorage, formatLastUpload } from "@/lib/media-format";
@@ -11,6 +16,7 @@ import type { MediaListItem } from "@/lib/media";
 import MediaLibrary from "./media-library";
 import UploadButton from "./upload-button";
 import EmptyFiles from "./empty-files";
+import FolderBrowser from "./folder-browser";
 
 const filesPerPage = 16;
 
@@ -21,6 +27,7 @@ export default async function Media(props: {
         q?: string;
         kind?: string;
         sort?: string;
+        folder?: string;
     }>;
 }) {
     const [{ appId }, searchParams, session] = await Promise.all([
@@ -44,14 +51,42 @@ export default async function Media(props: {
     )
         ? (searchParams.sort as "newest" | "oldest" | "name" | "largest")
         : "newest";
-    const filters = { search, kind, sort };
+    // Without a search, the page browses one folder: the folders in it and
+    // the files directly in it. A search looks in every folder.
+    const browsing = !search;
 
     let totalCount: number;
     let appSummary: AppSummary;
+    let listing: FolderListing | null = null;
+    let kindCounts: Record<"image" | "video" | "pdf" | "other", number> | null =
+        null;
+    let filters: {
+        search: string;
+        kind: typeof kind;
+        sort: typeof sort;
+        folder?: string;
+    } = { search, kind, sort };
     try {
-        [appSummary, totalCount] = await Promise.all([
+        if (browsing) {
+            listing = await getFolders(appId, searchParams.folder ?? "/");
+            filters = { ...filters, folder: listing.folder };
+        }
+        const inFolder = { search, folder: filters.folder };
+        [appSummary, totalCount, kindCounts] = await Promise.all([
             getAppSummary(appId),
             getCount(appId, filters),
+            browsing
+                ? Promise.all(
+                      (["image", "video", "pdf", "other"] as const).map((k) =>
+                          getCount(appId, { ...inFolder, kind: k }),
+                      ),
+                  ).then(([image, video, pdf, other]) => ({
+                      image,
+                      video,
+                      pdf,
+                      other,
+                  }))
+                : Promise.resolve(null),
         ]);
     } catch (error) {
         const message =
@@ -88,6 +123,8 @@ export default async function Media(props: {
         if (search) params.set("q", search);
         if (kind) params.set("kind", kind);
         if (sort !== "newest") params.set("sort", sort);
+        if (filters.folder && filters.folder !== "/")
+            params.set("folder", filters.folder);
         params.set("page", String(nextPage));
         return `/app/${appId}/files?${params.toString()}`;
     };
@@ -126,22 +163,49 @@ export default async function Media(props: {
                     <MediaLibrary
                         medias={medias}
                         appId={appId}
-                        totalCount={appSummary.count}
-                        globalCounts={{
-                            image: appSummary.images,
-                            video: appSummary.videos,
-                            pdf: appSummary.pdfs,
-                            other: appSummary.others,
-                        }}
+                        totalCount={
+                            kindCounts
+                                ? kindCounts.image +
+                                  kindCounts.video +
+                                  kindCounts.pdf +
+                                  kindCounts.other
+                                : appSummary.count
+                        }
+                        globalCounts={
+                            kindCounts ?? {
+                                image: appSummary.images,
+                                video: appSummary.videos,
+                                pdf: appSummary.pdfs,
+                                other: appSummary.others,
+                            }
+                        }
                         initialSearch={search}
                         initialKind={kind ?? "all"}
                         initialSort={sort}
+                        folder={listing?.folder ?? null}
+                        folders={
+                            listing ? (
+                                <FolderBrowser
+                                    appId={appId}
+                                    listing={listing}
+                                />
+                            ) : null
+                        }
+                        emptyMessage={
+                            !browsing || kind
+                                ? "No files match this search and filter."
+                                : listing?.folders.length
+                                  ? null
+                                  : "This folder is empty."
+                        }
                     />
                     <div className="file-pagination">
                         <span>
                             {totalCount
                                 ? `Showing ${firstResult}–${lastResult} of ${totalCount} files`
-                                : "No files match this search and filter"}
+                                : browsing && !kind
+                                  ? "No files directly in this folder"
+                                  : "No files match this search and filter"}
                         </span>
                         <div className="file-pagination-actions">
                             <Link

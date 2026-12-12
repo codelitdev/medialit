@@ -7,6 +7,14 @@ export type MediaFilters = {
     search?: string;
     kind?: "image" | "video" | "pdf" | "other";
     sort?: "newest" | "oldest" | "name" | "largest";
+    /** Only files directly in this folder, such as `/photos`. */
+    folder?: string;
+};
+
+export type FolderListing = {
+    /** The folder, as the API normalized it. */
+    folder: string;
+    folders: { name: string; path: string; files: number; size: number }[];
 };
 
 function filtersQuery(filters: MediaFilters = {}) {
@@ -15,6 +23,7 @@ function filtersQuery(filters: MediaFilters = {}) {
     if (filters.kind) query.set("kind", filters.kind);
     if (filters.sort && filters.sort !== "newest")
         query.set("sort", filters.sort);
+    if (filters.folder) query.set("folder", filters.folder);
     return query;
 }
 
@@ -49,4 +58,19 @@ export async function getCount(appId: string, filters: MediaFilters = {}) {
     }
     const data = await response.json();
     return data.count;
+}
+
+/** The folders directly inside `folder`, from the API. */
+export async function getFolders(
+    appId: string,
+    folder: string,
+): Promise<FolderListing> {
+    const response = await serverApi(
+        `/api/apps/${encodeURIComponent(appId)}/folders?${new URLSearchParams({ folder })}`,
+    );
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to list folders");
+    }
+    return response.json();
 }
