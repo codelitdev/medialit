@@ -1542,7 +1542,7 @@
             "post": {
                 "tags": ["Media"],
                 "summary": "Seal Media",
-                "description": "Seal a temporary upload so it is kept. Public media is published to the public bucket. When the app has WebP on, JPEG and PNG images are converted to WebP first, and the response describes the WebP. Sealing media that is already sealed returns it unchanged, and ignores `processing`. `processing` overrides the processing settings of the app for this upload only: a field left out uses the setting of the app.",
+                "description": "Seal a temporary upload so it is kept. Public media is published to the public bucket. When the app has WebP on, JPEG and PNG images are converted to WebP first, and the response describes the WebP. Send `processing.useWebP: false` to keep an image exactly as uploaded, with the same bytes, SHA-256 and MIME type; it still gets a thumbnail. Sealing media that is already sealed returns it unchanged, and ignores `processing`. `processing` overrides the processing settings of the app for this upload only: a field left out uses the setting of the app.",
                 "parameters": [
                     {
                         "name": "mediaId",
@@ -1704,6 +1704,14 @@
                                                 "type": "string",
                                                 "enum": ["off", "hls", "mp4"],
                                                 "description": "How this video is prepared for playback"
+                                            },
+                                            "generateCaptions": {
+                                                "type": "boolean",
+                                                "description": "Make captions for this video or audio file"
+                                            },
+                                            "useWebP": {
+                                                "type": "boolean",
+                                                "description": "Convert this JPEG or PNG image to WebP. false keeps the file exactly as uploaded"
                                             }
                                         }
                                     }

@@ -69,7 +69,9 @@ Options:
   --hls-renditions <list>
                         settings set: comma-separated HLS sizes from 1080p,
                         720p, 480p and 360p, or default
-  --webp <on|off>       settings set: convert images to WebP at seal
+  --webp <on|off>       settings set: convert JPEG and PNG images to WebP at
+                        seal. upload, seal: override for these files only;
+                        off keeps them exactly as uploaded
   --webp-quality <n>    settings set: WebP quality, 1 to 100 (default 80)
   --captions <on|off>   settings set: make captions for sealed videos and
                         audio. upload, seal: override for these files only

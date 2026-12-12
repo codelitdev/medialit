@@ -1,6 +1,6 @@
 /**
  * Seal (pipelines-phase-0.md, D5): claim the media, convert it to WebP when
- * the app asks for it, publish it to its final keys, and commit, holding no
+ * the app or the seal's override asks for it, publish it to its final keys, and commit, holding no
  * transaction, row lock or pool connection while converting or copying.
  */
 import { randomBytes } from "node:crypto";
@@ -50,6 +50,7 @@ import {
     captionsInEffect,
     isOverride,
     planProcessing,
+    webpInEffect,
     withOverride,
 } from "./processing-plan";
 import { recordWebpBusy } from "../operations/checks";
@@ -448,13 +449,16 @@ async function runSeal(
 
         // Step 2: convert to this attempt's own key.
         let webp: WebpOutcome = { kind: "none" };
-        if (settings?.useWebP && imagePattern.test(media.mimeType)) {
+        if (
+            webpInEffect(settings?.useWebP, processing) &&
+            imagePattern.test(media.mimeType)
+        ) {
             workDir = await makeWorkDir("seal");
             webp = await convertMain({
                 sourceKey: privateMain,
                 destinationKey: privateKey(`seal/${token}/main.webp`),
                 workDir,
-                quality: settings.webpOutputQuality || DEFAULT_WEBP_QUALITY,
+                quality: settings?.webpOutputQuality || DEFAULT_WEBP_QUALITY,
                 tags,
                 signal,
                 onStored: (Key) => ownKeys.push({ Key, Bucket: cloudBucket }),

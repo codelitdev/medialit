@@ -108,6 +108,10 @@ export interface MediaSettingsUpdate {
 export interface ProcessingOverride {
     videoStreaming?: VideoStreaming;
     generateCaptions?: boolean;
+    /** Convert a JPEG or PNG image to WebP. `false` keeps the file exactly
+     * as uploaded (same bytes, SHA-256 and MIME type), for example for a
+     * sync client that compares hashes. It still gets a thumbnail. */
+    useWebP?: boolean;
 }
 
 export interface SealOptions {
@@ -460,7 +464,8 @@ export class MediaLit {
 
     /** Seals a temporary upload so it is kept. `options.processing`
      * overrides the app's processing settings for this upload, for example
-     * `{ processing: { videoStreaming: "off" } }`. */
+     * `{ processing: { videoStreaming: "off" } }`, or
+     * `{ processing: { useWebP: false } }` to keep an image as uploaded. */
     async seal(mediaId: string, options: SealOptions = {}): Promise<Media> {
         const response = await fetch(this.mediaUrl("seal", mediaId), {
             method: "POST",

@@ -70,6 +70,7 @@ export const sealMediaSchema = Joi.object({
             .valid(...VIDEO_STREAMING_VALUES)
             .optional(),
         generateCaptions: Joi.boolean().strict().optional(),
+        useWebP: Joi.boolean().strict().optional(),
     })
         .optional()
         .allow(null),

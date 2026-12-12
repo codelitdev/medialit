@@ -131,6 +131,7 @@ Keeps a temporary upload. Uploads are temporary until sealed, and temporary file
 - `options.processing`: Optional. Processing settings for this file, instead of the app's. Fields left out use the app's settings; ignored when the file is already sealed.
     - `videoStreaming`: `"off"`, `"hls"` or `"mp4"`, what is made from this video
     - `generateCaptions`: whether to make captions for this video or audio file
+    - `useWebP`: whether to convert this JPEG or PNG image to WebP. `false` keeps the file exactly as uploaded (same bytes, SHA-256 and MIME type); it still gets a thumbnail
 
 #### Returns:
 

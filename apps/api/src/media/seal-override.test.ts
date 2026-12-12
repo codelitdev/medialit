@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
     captionsInEffect,
     isOverride,
+    webpInEffect,
     withOverride,
 } from "./processing-plan.js";
 import { sealMediaSchema } from "./schemas.js";
@@ -23,6 +24,16 @@ test("an override replaces only the fields it sets", () => {
     assert.equal(isOverride({}), false);
     assert.equal(isOverride(undefined), false);
     assert.equal(isOverride({ generateCaptions: false }), true);
+    assert.equal(isOverride({ useWebP: false }), true);
+});
+
+test("WebP: the override wins, then the app's setting, then off", () => {
+    assert.equal(webpInEffect(true, { useWebP: false }), false);
+    assert.equal(webpInEffect(false, { useWebP: true }), true);
+    assert.equal(webpInEffect(null, { useWebP: true }), true);
+    assert.equal(webpInEffect(true, {}), true);
+    assert.equal(webpInEffect(true, undefined), true);
+    assert.equal(webpInEffect(undefined, undefined), false);
 });
 
 test("captions: the override wins, then the app's setting, then off", () => {
@@ -43,6 +54,8 @@ test("the seal body: optional, with a strict processing object", () => {
     assert.ok(valid({ processing: { videoStreaming: "mp4" } }));
     assert.ok(valid({ processing: { generateCaptions: true } }));
     assert.ok(!valid({ processing: { generateCaptions: "yes" } }));
+    assert.ok(valid({ processing: { useWebP: false } }));
+    assert.ok(!valid({ processing: { useWebP: "false" } }));
     // A typo or a bad value is refused, not ignored.
     assert.ok(!valid({ processing: { videoStreming: "off" } }));
     assert.ok(!valid({ processing: { videoStreaming: "dash" } }));
