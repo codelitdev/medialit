@@ -18,20 +18,36 @@ export function uploadLabel(status: UploadStatus | null) {
 
 /* Uploads each file with MediaLit's resumable (tus) uploader, then seals it.
    Sealing makes the upload permanent; until then it stays temporary. The API
-   signs and seals for the signed-in user, so the app's key never leaves it. */
+   signs and seals for the signed-in user, so the app's key never leaves it.
+   With a folder, such as /photos, the files go in it: the signature carries
+   it as their group, and the API keeps their names unique there. */
 export async function uploadFilesToApp(
     appId: string,
     files: File[],
     onStatus?: (status: UploadStatus) => void,
+    folder?: string,
 ) {
     const appPath = `/api/apps/${encodeURIComponent(appId)}/media`;
+    const group = folder && folder !== "/" ? folder : undefined;
+    const getSignature = async () => {
+        const response = await fetch(`${appPath}/signature`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(group ? { group } : {}),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            throw new Error(data.error || "Could not start the upload");
+        }
+        return data;
+    };
     let uploaded = 0;
 
     for (let position = 0; position < files.length; position++) {
         const file = files[position];
         try {
             const media = await uploadFile(file, {
-                signatureEndpoint: `${appPath}/signature`,
+                getSignature,
                 onProgress: (progress) =>
                     onStatus?.({
                         index: position + 1,

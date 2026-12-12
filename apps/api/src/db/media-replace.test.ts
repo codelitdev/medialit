@@ -488,6 +488,38 @@ describe("updateMediaDetails", () => {
         assert.equal(result.status, "path_taken");
     });
 
+    test("a media moved into a folder group gets a unique path", async () => {
+        const owner = await createOwner();
+        await sealed(owner, {
+            name: "taken.png",
+            group: "/a",
+            uniquePath: true,
+        });
+        const labelled = await sealed(owner, {
+            name: "taken.png",
+            group: "labels",
+        });
+        const refused = await updateMediaDetails({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: labelled.mediaId,
+            update: { group: "/a", uniquePath: true },
+        });
+        assert.equal(refused.status, "path_taken");
+
+        const moved = await updateMediaDetails({
+            userId: owner.user.id,
+            appId: owner.app.id,
+            mediaId: labelled.mediaId,
+            update: { group: "/b", uniquePath: true },
+        });
+        assert.equal(moved.status, "updated");
+        assert.equal(
+            moved.status === "updated" && moved.after.uniquePath,
+            true,
+        );
+    });
+
     test("a missing or unsealed media is missing", async () => {
         const owner = await createOwner();
         const result = await updateMediaDetails({
@@ -759,6 +791,34 @@ describe("planUpdate", () => {
             ),
             { group: null, caption: null, originalFileName: "BEACH.JPG" },
         );
+    });
+
+    test("gives a unique path to a media moved or renamed in a folder group", () => {
+        const labelled = {
+            group: "avatars",
+            originalFileName: "me.jpg",
+            uniquePath: false,
+        };
+        assert.deepEqual(planUpdate(labelled, { group: "/people/" }), {
+            group: "/people",
+            originalFileName: "me.jpg",
+            uniquePath: true,
+        });
+        assert.deepEqual(
+            planUpdate({ ...labelled, group: "/people" }, { name: "you.jpg" }),
+            { group: "/people", originalFileName: "you.jpg", uniquePath: true },
+        );
+        assert.throws(
+            () => planUpdate(labelled, { group: "/bad?" }),
+            InvalidPathError,
+        );
+        // A caption alone, or a move to another label, changes no path.
+        assert.deepEqual(planUpdate(labelled, { caption: "Me" }), {
+            caption: "Me",
+        });
+        assert.deepEqual(planUpdate(labelled, { group: "team" }), {
+            group: "team",
+        });
     });
 });
 

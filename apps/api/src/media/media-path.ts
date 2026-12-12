@@ -3,9 +3,11 @@
  * like `/photos/2026`, and its name is its `originalFileName`, so its path is
  * `/photos/2026/beach.jpg`.
  *
- * Paths are opt-in: an upload sent with `uniquePath` has its folder and name
- * checked and normalized, and is refused when a sealed file in the app
- * already sits at that path. Uploads without it keep free-text groups and
+ * An upload into a folder group, one starting with `/` such as `/photos`,
+ * always gets a unique path, and so does an upload sent with `uniquePath`:
+ * its folder and name are checked and normalized, and it is refused when a
+ * sealed file in the app already sits at that path. Uploads into a
+ * free-text group such as `avatars`, or with no group, keep their group and
  * may share names, as before.
  *
  * Paths keep the case they were sent with but compare without it, as on
@@ -135,4 +137,17 @@ export function normalizeFolderFilter(input: string): string {
 /** True for a form field or tus metadata value that turns uniquePath on. */
 export function isUniquePathFlag(value: unknown): boolean {
     return value === true || value === "true" || value === "1";
+}
+
+/** A group written as a folder, such as `/photos/2026` (or `\photos`).
+ * Files in a folder group always hold a unique path; free-text groups such
+ * as `avatars` or `acme.example.com` don't. */
+export function isFolderGroup(group: unknown): boolean {
+    return typeof group === "string" && /^[\\/]/.test(group);
+}
+
+/** Whether an upload keeps a unique path: it asked for one, or it goes into
+ * a folder group. */
+export function wantsUniquePath(flag: unknown, group: unknown): boolean {
+    return isUniquePathFlag(flag) || isFolderGroup(group);
 }

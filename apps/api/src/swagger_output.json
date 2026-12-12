@@ -1029,7 +1029,7 @@
                         }
                     },
                     "409": {
-                        "description": "Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.",
+                        "description": "The upload keeps a unique path (sent with uniquePath, or its group starts with /), and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.",
                         "content": {
                             "application/json": {
                                 "schema": {
@@ -1100,7 +1100,7 @@
                                     "uniquePath": {
                                         "type": "string",
                                         "enum": ["true", "false"],
-                                        "description": "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case."
+                                        "description": "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Always on when group starts with /. Fails with 409 when a sealed file in the app is already there, ignoring case."
                                     },
                                     "replaces": {
                                         "type": "string",
@@ -2793,7 +2793,7 @@
                     "uniquePath": {
                         "type": "string",
                         "enum": ["true", "false", "1", "0"],
-                        "description": "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case."
+                        "description": "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case. Always on when `group` starts with `/`."
                     },
                     "replaces": {
                         "type": "string",

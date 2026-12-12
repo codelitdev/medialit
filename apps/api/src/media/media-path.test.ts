@@ -3,6 +3,7 @@ import assert from "node:assert";
 import {
     InvalidPathError,
     MAX_PATH_LENGTH,
+    isFolderGroup,
     isUniquePathFlag,
     joinPath,
     normalizeFolder,
@@ -91,5 +92,22 @@ describe("unique paths", () => {
         assert.strictEqual(isUniquePathFlag("false"), false);
         assert.strictEqual(isUniquePathFlag(undefined), false);
         assert.strictEqual(isUniquePathFlag(""), false);
+    });
+
+    test("a group starting with a slash is a folder; others are labels", () => {
+        for (const group of ["/", "/photos", "/Photos/2026/", "\\photos"]) {
+            assert.strictEqual(isFolderGroup(group), true, group);
+        }
+        for (const group of [
+            "avatars",
+            "acme.courselit.app",
+            "ticket-attachments:team-1",
+            "",
+            " /photos",
+            undefined,
+            null,
+        ]) {
+            assert.strictEqual(isFolderGroup(group), false, String(group));
+        }
     });
 });

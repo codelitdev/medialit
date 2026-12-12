@@ -183,6 +183,13 @@
       "when": 1797001159528,
       "tag": "0025_media_trash",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1797102347124,
+      "tag": "0026_media_folder_unique_paths",
+      "breakpoints": true
     }
   ]
 }

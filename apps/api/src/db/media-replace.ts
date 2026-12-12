@@ -311,6 +311,8 @@ export type MediaDetailsUpdate = {
     originalFileName?: string;
     /** The new caption; null clears it. */
     caption?: string | null;
+    /** Give the media a unique path, when it moves into a folder group. */
+    uniquePath?: true;
 };
 
 export type MediaDetailsResult =
@@ -382,9 +384,10 @@ export async function updateMediaDetails(input: {
                 const moved =
                     group !== row.group ||
                     originalFileName !== row.originalFileName;
+                const uniquePath = row.uniquePath || update.uniquePath === true;
                 if (
                     moved &&
-                    row.uniquePath &&
+                    uniquePath &&
                     (await findSealedMediaIdAtPath(
                         {
                             appId: row.appId,
@@ -406,6 +409,7 @@ export async function updateMediaDetails(input: {
                         group,
                         originalFileName,
                         caption,
+                        ...(moved ? { uniquePath } : {}),
                         version: sql`${media.version} + 1`,
                         updatedAt: new Date(),
                     })

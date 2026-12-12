@@ -20,6 +20,7 @@ import logger from "../services/log";
 import {
     InvalidPathError,
     PathTakenError,
+    isFolderGroup,
     joinPath,
     normalizeFileName,
     uniqueLocation,
@@ -86,13 +87,18 @@ export function planUpdate(
     if (input.group !== undefined) {
         update.group = input.group ? input.group : null;
     }
-    if (media.uniquePath && (input.group !== undefined || input.name)) {
+    const group = update.group === undefined ? media.group : update.group;
+    // A file keeps a unique path, and one moved or renamed in a folder
+    // group, such as /photos, gets one.
+    const unique = media.uniquePath || isFolderGroup(group);
+    if (unique && (input.group !== undefined || input.name)) {
         const location = uniqueLocation(
-            update.group === undefined ? media.group : update.group,
+            group,
             update.originalFileName ?? media.originalFileName,
         );
         update.group = location.folder;
         update.originalFileName = location.fileName;
+        if (!media.uniquePath) update.uniquePath = true;
     }
     if (input.caption !== undefined) {
         update.caption = input.caption ? input.caption : null;

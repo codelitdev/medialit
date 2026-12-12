@@ -147,7 +147,7 @@ export default async function Media(props: {
                             : `${appSummary.count} ${appSummary.count === 1 ? "file" : "files"} · ${formatAppStorage(appSummary.storage)} · ${formatLastUpload(appSummary.lastUpload)}`}
                     </p>
                 </div>
-                <UploadButton appId={appId} />
+                <UploadButton appId={appId} folder={filters.folder} />
             </div>
 
             {appSummary.count === 0 ? (

@@ -19,7 +19,7 @@ export const uploadMediaSchema = Joi.object({
         .valid("true", "false", "1", "0")
         .optional()
         .description(
-            "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case.",
+            "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case. Always on when `group` starts with `/`.",
         ),
     replaces: Joi.string()
         .max(64)

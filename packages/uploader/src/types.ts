@@ -58,7 +58,8 @@ export interface UploadFileOptions extends SignatureOptions {
     caption?: string;
     /** Keep the file at a unique path: the signature's group is its folder,
      * such as `/photos/2026`, and the file name its name. An upload to a
-     * path a sealed file already has fails with a 409. */
+     * path a sealed file already has fails with a 409. Always on when the
+     * signature's group starts with `/`. */
     uniquePath?: boolean;
     /** The ID of a sealed file whose content this upload replaces when it is
      * sealed. The signature must be created with `replaces` set to the same
