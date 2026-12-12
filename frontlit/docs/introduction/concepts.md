@@ -128,6 +128,7 @@ MediaLit processes files with the app's settings:
 - **Thumbnails** are made for images and videos when they are uploaded, and returned as `thumbnail`. Image thumbnails are cropped to 16:9 from the center and are at most 480 pixels tall. Video thumbnails are 720 pixels tall.
 - **Video posters** replace a video's thumbnail after it is sealed. The upload thumbnail is the first frame, which is often black; the poster is picked from about 10% into the video (at most 10 seconds in), skipping dark frames. It is published at the same URL, so a saved `thumbnail` URL shows the poster once it is ready. A CDN may keep serving the first frame until its cache expires. If the poster fails, the upload thumbnail stays.
 - **WebP conversion**, when turned on, converts JPEG and PNG images to WebP when they are [sealed](#temporary-uploads-and-sealing), at the app's `webpOutputQuality` (1 to 100, 80 by default). The upload response describes the original file; the seal response describes the WebP, with its own `file`, `mimeType` and `size`, and the original is not kept. Save the URL from the seal response. Temporary uploads that are never sealed are never converted.
+- **To keep one image as uploaded**, seal it with `processing: { useWebP: false }`. Its bytes, `sha256`, `mimeType` and `size` stay those of the upload, and it still gets a thumbnail. Sync clients need this: a file whose hash changes at seal looks like a new file to them. Only the original is stored, so the file doesn't get WebP's saving. `processing: { useWebP: true }` converts one image in an app that has conversion off.
 
 If a conversion fails, the seal still succeeds and keeps the original. `processing.status` is then `failed` and `processing.error` says why. Very large images (over 25 MB or 50 megapixels by default) and images sealed while the server is busy converting others also keep the original; their status is `ready` and `processing.error` gives the reason.
 
@@ -243,7 +244,7 @@ if (hls?.status === "ready" && Hls.isSupported()) {
 Every media response has a **`sha256`**: the SHA-256 of the file's bytes, as lowercase hex. Compare it with a hash of a local file to tell whether the file changed, or with a hash of a download to check it arrived intact.
 
 - MediaLit hashes the file as it is uploaded, through form-data, resumable (tus) and MCP uploads alike. When it can't, for example when a resumable upload continues on another server, it hashes the stored file shortly after, and `sha256` is `null` until then. Files uploaded before MediaLit kept hashes get theirs the same way.
-- The hash always describes the file that `file` serves. When the app converts images to [WebP](#image-processing), sealing replaces the hash of the original with the hash of the WebP.
+- The hash always describes the file that `file` serves. When the app converts images to [WebP](#image-processing), sealing replaces the hash of the original with the hash of the WebP, unless the seal keeps the original with `processing: { useWebP: false }`.
 - To check whether a file is already uploaded, list media with the `sha256` filter: `POST /media/get` with `{ "sha256": "…" }`, `medialit.list(1, 10, { sha256 })` in the Node SDK, or `list_media` over MCP. Only sealed files are listed.
 
 ## Changes feed

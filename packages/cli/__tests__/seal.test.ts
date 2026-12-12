@@ -18,6 +18,19 @@ describe("--video-streaming on upload and seal", () => {
         assert.throws(() => sealOptions({ captions: "yes" }), /on or off/);
     });
 
+    test("--webp off keeps images as uploaded", () => {
+        assert.deepEqual(sealOptions({ webp: "off" }), {
+            processing: { useWebP: false },
+        });
+        assert.deepEqual(sealOptions({ webp: " ON " }), {
+            processing: { useWebP: true },
+        });
+        assert.throws(
+            () => sealOptions({ webp: "no" }),
+            /--webp takes on or off/,
+        );
+    });
+
     test("a bad value is refused before anything is sent", async () => {
         assert.throws(
             () => sealOptions({ videoStreaming: "dash" }),
@@ -32,6 +45,10 @@ describe("--video-streaming on upload and seal", () => {
     test("can't be combined with --temp, which doesn't seal", async () => {
         await assert.rejects(
             upload(["missing.mp4"], { videoStreaming: "off", temp: true }),
+            /apply when a file is sealed/,
+        );
+        await assert.rejects(
+            upload(["missing.png"], { webp: "off", temp: true }),
             /apply when a file is sealed/,
         );
     });

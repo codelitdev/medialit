@@ -66,7 +66,7 @@ The CLI prints each file's URL. Uploads are private unless you pass `--public`.
 
 Unlike the API and the MCP server, the CLI [seals](/docs/concepts#temporary-uploads-and-sealing) each upload right away, because running the command is the decision to keep the file. Pass `--temp` to leave uploads temporary, so MediaLit deletes them after 24 hours unless you run `medialit seal <id>`. Agents should use `--temp` for scratch files.
 
-`--video-streaming <off|hls|mp4>` and `--captions <on|off>` on `upload` or `seal` override the app's [video streaming](/docs/concepts#video-streaming) and [captions](/docs/concepts#captions) settings for those files only. It can't be combined with `--temp`, which doesn't seal.
+`--video-streaming <off|hls|mp4>`, `--captions <on|off>` and `--webp <on|off>` on `upload` or `seal` override the app's [video streaming](/docs/concepts#video-streaming), [captions](/docs/concepts#captions) and [WebP](/docs/concepts#image-processing) settings for those files only. `--webp off` keeps images exactly as uploaded, for example when you compare hashes with local files. They can't be combined with `--temp`, which doesn't seal.
 
 Large files are sent in chunks and retried if the connection drops.
 

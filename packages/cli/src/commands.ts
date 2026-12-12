@@ -144,7 +144,7 @@ export async function whoami(flags: Flags): Promise<void> {
 
 const VIDEO_STREAMING: readonly VideoStreaming[] = ["off", "hls", "mp4"];
 
-/** `--video-streaming` and `--captions` on upload and seal override the
+/** `--video-streaming`, `--captions` and `--webp` on upload and seal override the
  * app's settings for these files only. Checked here, not only by the server, so `upload`
  * refuses a bad value before sending any file. */
 export function sealOptions(flags: Flags): SealOptions {
@@ -161,6 +161,9 @@ export function sealOptions(flags: Flags): SealOptions {
     if (flags.captions !== undefined) {
         processing.generateCaptions = onOff(flags.captions, "--captions");
     }
+    if (flags.webp !== undefined) {
+        processing.useWebP = onOff(flags.webp, "--webp");
+    }
     return Object.keys(processing).length > 0 ? { processing } : {};
 }
 
@@ -168,7 +171,7 @@ export async function upload(paths: string[], flags: Flags): Promise<void> {
     const options = sealOptions(flags);
     if (flags.temp && options.processing) {
         throw new Error(
-            "--video-streaming and --captions apply when a file is sealed. Pass them to `medialit seal` instead of using --temp.",
+            "--video-streaming, --captions and --webp apply when a file is sealed. Pass them to `medialit seal` instead of using --temp.",
         );
     }
     if (!paths.length) throw new Error("Pass at least one file to upload.");
@@ -591,11 +594,7 @@ export function settingsUpdate(flags: Flags): MediaSettingsUpdate {
                       .filter(Boolean) as HlsRendition[]);
     }
     if (flags.webp !== undefined) {
-        const value = flags.webp.trim().toLowerCase();
-        if (value !== "on" && value !== "off") {
-            throw new Error("--webp takes on or off.");
-        }
-        update.useWebP = value === "on";
+        update.useWebP = onOff(flags.webp, "--webp");
     }
     if (flags.webpQuality !== undefined) {
         update.webpOutputQuality = Number(flags.webpQuality);

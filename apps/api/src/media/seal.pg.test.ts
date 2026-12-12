@@ -30,6 +30,7 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { findExecutable, readImageInfoFromBuffer } from "@medialit/images";
+import type { ProcessingOverride } from "@medialit/models";
 import {
     createTestPostgres,
     testPostgresUrl,
@@ -243,8 +244,8 @@ async function upload(
     return media;
 }
 
-function sealIt(mediaId: string) {
-    return mediaService.sealMedia({ userId, appId, mediaId });
+function sealIt(mediaId: string, processing?: ProcessingOverride) {
+    return mediaService.sealMedia({ userId, appId, mediaId, processing });
 }
 
 /** Every key of the media in a bucket, as names relative to its folder. */
@@ -1455,6 +1456,78 @@ describe("seal", { skip }, () => {
         );
         assert.deepEqual(await files(off.mediaId, "private"), []);
         assert.deepEqual(await logLines("cwebp.log"), []);
+    });
+
+    test("useWebP: false keeps a JPEG or PNG as uploaded in an app with WebP on, and makes its thumbnail", async () => {
+        const jpegPath = path.join(work, "photo.jpg");
+        execFileSync("ffmpeg", [
+            "-v",
+            "error",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=size=640x360",
+            "-frames:v",
+            "1",
+            jpegPath,
+        ]);
+        const jpeg = await readFile(jpegPath);
+        const totalBefore = await db.totalMediaSize({ userId });
+        const cases = [
+            {
+                body: jpeg,
+                mimeType: "image/jpeg",
+                fileName: "photo.jpg",
+                access: "public" as const,
+                where: "public" as const,
+                main: "main.jpg",
+            },
+            {
+                body: png(),
+                mimeType: "image/png",
+                fileName: "image.png",
+                access: "private" as const,
+                where: "private" as const,
+                main: "main.png",
+            },
+        ];
+        let stored = 0;
+        for (const item of cases) {
+            const media = await upload(item.body, item);
+            assert.ok(media.thumbnail, "the upload makes a thumbnail");
+            const sealed = await sealIt(media.mediaId, { useWebP: false });
+
+            assert.equal(sealed.mimeType, item.mimeType);
+            assert.equal(sealed.size, item.body.length);
+            assert.equal(sealed.sha256, sha256(item.body));
+            assert.equal(sealed.originalFileName, item.fileName);
+            assert.ok(sealed.thumbnail);
+            assert.deepEqual(
+                await bytes(media.mediaId, item.where, item.main),
+                item.body,
+            );
+            const record = await row(media.mediaId);
+            assert.equal(record?.fileName, item.main);
+            assert.equal(record?.processingStatus, "ready");
+            stored += item.body.length;
+        }
+        // Only the original is stored and counted, never a WebP as well.
+        assert.equal(await db.totalMediaSize({ userId }), totalBefore + stored);
+        assert.deepEqual(await logLines("cwebp.log"), []);
+
+        // Uploads that don't send the override still follow the app.
+        const converted = await sealIt((await upload(png())).mediaId);
+        assert.equal(converted.mimeType, "image/webp");
+    });
+
+    test("useWebP: true converts an image in an app with WebP off", async () => {
+        await settings({ useWebP: false });
+        const sealed = await sealIt((await upload(png())).mediaId, {
+            useWebP: true,
+        });
+        assert.equal(sealed.mimeType, "image/webp");
+        assert.equal((await logLines("cwebp.log")).length, 1);
     });
 
     test("concurrent seals of the same media convert it once", async () => {

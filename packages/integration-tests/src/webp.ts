@@ -7,7 +7,7 @@
  * with no concurrent media writes.
  */
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
     checkProcessing,
     generatePng,
@@ -277,6 +277,36 @@ export async function runWebpIntegrationTests(
         }
         await checkSealed(results[0]);
         log("PASS concurrent seals return the same WebP");
+
+        // A sync client keeps the file as uploaded (issue #330).
+        const beforeKept = await storage();
+        const kept = [await formUpload("public"), await tusUpload("private")];
+        for (const media of kept) {
+            const sealed = object(
+                await api(
+                    `media/seal/${encodeURIComponent(String(media.mediaId))}`,
+                    { processing: { useWebP: false } },
+                ),
+            );
+            assert.equal(sealed.mimeType, "image/png");
+            assert.equal(sealed.size, png.length);
+            assert.equal(
+                sealed.sha256,
+                createHash("sha256").update(png).digest("hex"),
+            );
+            assert.equal(sealed.originalFileName, media.originalFileName);
+            assert.match(String(sealed.file), /\/main\.png(\?|$)/);
+            assert.deepEqual(await download(sealed.file), png);
+            assert.deepEqual(
+                webpSize(await download(sealed.thumbnail)),
+                THUMBNAIL,
+            );
+            await checkProcessing(sealed, "sealed");
+        }
+        assert.equal(await storage(), beforeKept + png.length * 2);
+        log(
+            "PASS seal with useWebP: false keeps the PNG, its hash and its thumbnail",
+        );
     } catch (error) {
         failure = error;
     } finally {

@@ -161,12 +161,22 @@ export function captionsInEffect(
     return processing?.generateCaptions ?? appSetting ?? false;
 }
 
+/** Whether to convert images to WebP: the seal's override, else the app's
+ * setting. */
+export function webpInEffect(
+    appSetting: boolean | null | undefined,
+    processing: ProcessingOverride | undefined,
+): boolean {
+    return processing?.useWebP ?? appSetting ?? false;
+}
+
 /** True when the seal set at least one processing field. */
 export function isOverride(
     processing: ProcessingOverride | undefined,
 ): boolean {
     return (
         processing?.videoStreaming !== undefined ||
-        processing?.generateCaptions !== undefined
+        processing?.generateCaptions !== undefined ||
+        processing?.useWebP !== undefined
     );
 }

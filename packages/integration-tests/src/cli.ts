@@ -16,7 +16,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -810,6 +810,55 @@ export async function runCliIntegrationTests(
             ]);
         }
         log("PASS settings commands: get, set, errors and reset");
+
+        // --webp off on upload keeps the file as uploaded in an app that
+        // converts to WebP, for sync clients (issue #330).
+        const webpBefore = Boolean(settingsBefore.useWebP);
+        try {
+            await json(["settings", "set", "--webp", "on"]);
+            const keptName = `${group}-kept.png`;
+            const keptUploads = await json([
+                "upload",
+                await writeImage(keptName),
+                "--webp",
+                "off",
+                "--group",
+                group,
+            ]);
+            assert(Array.isArray(keptUploads) && keptUploads.length === 1);
+            const kept = object(keptUploads[0], "kept media");
+            pending.add(text(kept.mediaId, "kept mediaId"));
+            assert.equal(kept.mimeType, "image/png");
+            assert.equal(kept.size, png.length);
+            assert.equal(
+                kept.sha256,
+                createHash("sha256").update(png).digest("hex"),
+            );
+            assert.equal(kept.originalFileName, keptName);
+            assert.ok(kept.thumbnail, "the kept image has a thumbnail");
+            const keptUrl = (
+                await ok(withId("get", String(kept.mediaId)))
+            ).stdout.trim();
+            assert.deepEqual(await download(keptUrl), png);
+            await fails(
+                [
+                    "upload",
+                    await writeImage(keptName),
+                    "--webp",
+                    "off",
+                    "--temp",
+                ],
+                /apply when a file is sealed/,
+            );
+        } finally {
+            await json([
+                "settings",
+                "set",
+                "--webp",
+                webpBefore ? "on" : "off",
+            ]);
+        }
+        log("PASS upload --webp off keeps the PNG and its hash with WebP on");
 
         if (testLogin) {
             await checkLoginReachesSignIn();

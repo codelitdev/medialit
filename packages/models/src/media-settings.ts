@@ -21,6 +21,9 @@ export type MediaSettings = {
 export type ProcessingOverride = {
     videoStreaming?: VideoStreaming;
     generateCaptions?: boolean;
+    /** Convert JPEG and PNG images to WebP. `false` keeps the file as
+     * uploaded, for example for a sync client that compares hashes. */
+    useWebP?: boolean;
 };
 
 /** This month's video processing minutes. `allowed` is null when there is

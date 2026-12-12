@@ -82,11 +82,15 @@ const media = await medialit.seal(mediaId);
 const trial = await medialit.seal(mediaId, {
     processing: { videoStreaming: "off" },
 });
+// Keep an image exactly as uploaded, even when the app converts to WebP:
+const photo = await medialit.seal(mediaId, {
+    processing: { useWebP: false },
+});
 ```
 
 Keeps a temporary upload. Returns the media with its final `file` URL, which changes for public files. Sealing a file that is already sealed returns it unchanged and ignores `processing`.
 
-`processing.videoStreaming` (`"off"`, `"hls"` or `"mp4"`) replaces the app's [video streaming](/docs/concepts#video-streaming) setting for this file. Fields you leave out use the app's settings.
+`processing.videoStreaming` (`"off"`, `"hls"` or `"mp4"`) replaces the app's [video streaming](/docs/concepts#video-streaming) setting for this file, `processing.generateCaptions` its [captions](/docs/concepts#captions) setting, and `processing.useWebP` its [WebP conversion](/docs/concepts#image-processing) setting. Fields you leave out use the app's settings.
 
 ## replace
 

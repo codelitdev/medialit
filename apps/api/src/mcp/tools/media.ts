@@ -335,6 +335,12 @@ export const mediaTools = (): MedialitMcpTool[] => [
                         .describe(
                             "Make captions for this video or audio file, instead of the app's setting",
                         ),
+                    useWebP: z
+                        .boolean()
+                        .optional()
+                        .describe(
+                            "Convert this JPEG or PNG image to WebP, instead of the app's setting. false keeps the file exactly as uploaded",
+                        ),
                 })
                 .strict()
                 .optional()
