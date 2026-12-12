@@ -27,11 +27,16 @@ export const CLI_OPTIONS = {
     "if-version": { type: "string" },
     name: { type: "string" },
     yes: { type: "boolean" },
+    once: { type: "boolean" },
+    ignore: { type: "string", multiple: true },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
 } as const;
 
-type Options = Record<string, { type: "string" | "boolean"; short?: string }>;
+type Options = Record<
+    string,
+    { type: "string" | "boolean"; short?: string; multiple?: boolean }
+>;
 
 /** An ID's characters: media IDs are 40 of them, app IDs 21. */
 const ID_LIKE = /^-[A-Za-z0-9_-]{15,}$/;

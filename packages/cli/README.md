@@ -41,12 +41,24 @@ In CI, skip logging in and set `MEDIALIT_API_KEY` (and `MEDIALIT_ENDPOINT` if yo
 | `medialit trash empty --yes`  | Permanently deletes everything in the trash        |
 | `medialit settings`           | Shows the app's media settings                     |
 | `medialit settings set`       | Changes the app's media settings                   |
+| `medialit sync <folder>`      | Keeps a folder in two-way sync with the app        |
 | `medialit whoami`             | Shows the server, account, app and storage used    |
 | `medialit logout`             | Logs out of the server                             |
 
 Uploads are private unless you pass `--public`. Add `--caption <text>` or `--group <name>` to label them, or `--temp` to leave them unsealed so MediaLit deletes them after 24 hours. `--video-streaming <off|hls|mp4>`, `--captions <on|off>` and `--webp <on|off>` on `upload` or `seal` override the app's settings for those files only; `--webp off` keeps images exactly as uploaded. Large files are uploaded in chunks and retried if the connection drops.
 
 `ls` takes `--public`, `--private`, `--group <name>`, `--page <n>` and `--limit <n>`.
+
+### Folder sync
+
+```bash
+medialit sync ~/Pictures --dir /Pictures   # sync until Ctrl+C
+medialit sync ./site-assets --once         # sync once and exit, such as from cron
+```
+
+`sync` uploads new and changed files, downloads files added or changed in MediaLit, and carries over moves, renames and deletes. Without `--dir` it syncs the whole app. When a file changed on both sides, it keeps both: yours gets "(conflict, …)" in its name. Files deleted in MediaLit are moved to a trash folder in the CLI's config folder (the path is printed when sync starts), and files deleted here go to MediaLit's trash for 30 days. Temporary and system files are skipped; add `--ignore <pattern>` for more, such as `--ignore '*.psd'`. `--json` prints one JSON object per event.
+
+Sync keeps an index of what it last synced in the config folder, so a second run transfers only what changed. It needs Node 22.13 or later, or Bun, for their built-in SQLite.
 
 ### Media settings
 

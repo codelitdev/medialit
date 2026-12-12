@@ -198,6 +198,7 @@
       },
       "devDependencies": {
         "@medialit/auth": "workspace:*",
+        "@medialit/sync-core": "workspace:*",
         "@types/mime-types": "^3.0.1",
         "@types/node": "^20.0.0",
         "tsup": "^8.0.0",

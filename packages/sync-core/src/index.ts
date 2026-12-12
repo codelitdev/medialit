@@ -32,3 +32,4 @@ export {
     toRemote,
 } from "./paths";
 export { SyncIndex, type BaseEntry } from "./sync-index";
+export { SqliteUnavailableError } from "./sqlite";
