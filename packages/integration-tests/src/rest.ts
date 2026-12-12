@@ -786,8 +786,9 @@ export async function runIntegrationTests(
         const form = new FormData();
         form.set("replaces", replaces);
         for (const [key, value] of Object.entries(fields)) form.set(key, value);
-        // Ignored: a replacement keeps the file's path, caption and access.
-        form.set("group", `/${group}/Elsewhere`);
+        // Ignored: a replacement keeps the file's path, caption and access,
+        // so even a folder a unique path would refuse doesn't matter.
+        form.set("group", `/${group}/Elsewhere.`);
         form.set("caption", "ignored");
         form.set(
             "file",
