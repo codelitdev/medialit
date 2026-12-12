@@ -1,5 +1,24 @@
 # @medialit/web
 
+## 0.6.0
+
+### Minor Changes
+
+- 96424be: Trash. Deleting a sealed file now moves it to the app's trash instead of removing it. It disappears from lists, counts and `get` at once, frees its unique path, its public URL stops serving (a CDN may keep a cached copy until it expires), and the changes feed reports a `delete`. It still counts toward storage. `POST /media/trash/restore/{mediaId}` brings it back with the same ID, URLs, group and name, with its `version` up by one, and the feed reports an `upsert`; a file whose unique path another file holds now gets `409` with `existing`. `POST /media/trash` lists the trash, `DELETE /media/trash/delete/{mediaId}` permanently deletes one file, and `DELETE /media/trash` empties it. Files are permanently deleted after `MEDIA_TRASH_RETENTION_DAYS` (30 by default) by the hourly `media.trash_purge` job. Uploads that were never sealed, and the files of a deleted app, are still permanently deleted at once. The Node SDK adds `listTrash()`, `restore()`, `deleteFromTrash()` and `emptyTrash()`; the MCP server adds `list_trash`, `restore_media`, `delete_from_trash` and `empty_trash`; the CLI adds `medialit trash`, `trash restore`, `trash rm` and `trash empty --yes`; and the dashboard adds a Trash page.
+- b131678: Sealed files can be updated in place, keeping their `mediaId` and URLs. An upload with `replaces` set to a file's `mediaId` (a form field, tus metadata, `medialit.replace()`, the uploader's `replaces` option, the MCP `upload_media` input, or `medialit upload --replace`) gives that file new content when it is sealed: a new thumbnail, size and SHA-256, fresh processing, and its old derivatives removed. The file keeps its path, caption and access, the new file must have the same extension (400 otherwise), and sealing fails with 409 while the file is still processing or another replacement of it is being sealed. `PATCH /media/{mediaId}`, `medialit.update()`, the MCP `update_media` tool and `medialit update` move, rename and re-caption a file, keeping unique paths unique. Upload signatures can replace a file only when created with `replaces` for it. A new opt-in `media.updated` webhook event reports replacements, moves and caption changes. Files are now stored with `Cache-Control: max-age=300` (`MEDIA_CACHE_MAX_AGE`), and with `CLOUDFRONT_DISTRIBUTION_ID` set, a replaced file is invalidated in CloudFront.
+
+### Patch Changes
+
+- 7bf69d7: Logs, errors and browser telemetry report `DEPLOY_ENV` as their environment, falling back to `NODE_ENV`, so QA and production can be told apart in PostHog.
+- Updated dependencies [b273134]
+- Updated dependencies [c0513ec]
+- Updated dependencies [96d1cdc]
+- Updated dependencies [b131678]
+- Updated dependencies [865289f]
+    - @medialit/models@0.4.0
+    - @medialit/uploader@0.4.0
+    - @medialit/react@0.4.1
+
 ## 0.5.0
 
 ### Minor Changes
