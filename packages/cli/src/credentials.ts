@@ -1,33 +1,11 @@
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileStore, type Credentials } from "@medialit/auth";
+
+export { normalizeEndpoint } from "@medialit/auth";
+export type { Credentials, ServerCredentials } from "@medialit/auth";
 
 export const DEFAULT_ENDPOINT = "https://api.medialit.cloud";
-
-/** What the CLI remembers about one MediaLit server. */
-export interface ServerCredentials {
-    /** From registering the CLI with the server. Kept after logout. */
-    clientId: string;
-    tokenEndpoint: string;
-    revocationEndpoint?: string;
-    resource: string;
-    accessToken?: string;
-    refreshToken?: string;
-    /** Milliseconds since the epoch. */
-    expiresAt?: number;
-    email?: string;
-    appId?: string;
-}
-
-export interface Credentials {
-    /** The server commands use when no endpoint is given. */
-    current?: string;
-    servers: Record<string, ServerCredentials>;
-}
-
-export function normalizeEndpoint(endpoint: string): string {
-    return new URL(endpoint).toString().replace(/\/+$/, "");
-}
 
 export function configDir(): string {
     if (process.env.MEDIALIT_CONFIG_DIR) return process.env.MEDIALIT_CONFIG_DIR;
@@ -43,22 +21,16 @@ export function configDir(): string {
     );
 }
 
-const credentialsFile = () => join(configDir(), "credentials.json");
+/**
+ * The CLI keeps its login in a file so it works on servers and in CI, where
+ * there is no keychain. The config dir is read on every call so tests can
+ * point it somewhere else.
+ */
+export const credentialStore = () =>
+    fileStore(join(configDir(), "credentials.json"));
 
-export async function loadCredentials(): Promise<Credentials> {
-    try {
-        const parsed = JSON.parse(await readFile(credentialsFile(), "utf8"));
-        return { servers: {}, ...parsed };
-    } catch {
-        return { servers: {} };
-    }
-}
+export const loadCredentials = (): Promise<Credentials> =>
+    credentialStore().load();
 
-export async function saveCredentials(credentials: Credentials): Promise<void> {
-    await mkdir(configDir(), { recursive: true, mode: 0o700 });
-    // The file holds tokens, so only the user may read it.
-    await writeFile(credentialsFile(), JSON.stringify(credentials, null, 2), {
-        mode: 0o600,
-    });
-    await chmod(credentialsFile(), 0o600);
-}
+export const saveCredentials = (credentials: Credentials): Promise<void> =>
+    credentialStore().save(credentials);

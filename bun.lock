@@ -133,7 +133,7 @@
       "dependencies": {
         "cors": "^2.8.5",
         "express": "^4.21.2",
-        "medialit": "^0.5.0",
+        "medialit": "^0.6.0",
         "multer": "^1.4.5-lts.2",
       },
     },
@@ -160,6 +160,15 @@
         "typescript": "^5",
       },
     },
+    "packages/auth": {
+      "name": "@medialit/auth",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@types/node": "^20.0.0",
+        "tsx": "^4.19.3",
+        "typescript": "^5.0.0",
+      },
+    },
     "packages/cli": {
       "name": "@medialit/cli",
       "version": "0.5.0",
@@ -172,6 +181,7 @@
         "mime-types": "^3.0.2",
       },
       "devDependencies": {
+        "@medialit/auth": "workspace:*",
         "@types/mime-types": "^3.0.1",
         "@types/node": "^20.0.0",
         "tsup": "^8.0.0",
@@ -755,6 +765,8 @@
     "@manypkg/get-packages": ["@manypkg/get-packages@1.1.3", "", { "dependencies": { "@babel/runtime": "7.27.0", "@changesets/types": "4.1.0", "@manypkg/find-root": "1.1.0", "fs-extra": "8.1.0", "globby": "11.1.0", "read-yaml-file": "1.1.0" } }, "sha512-fo+QhuU3qE/2TQMQmbVMqaQ6EWbMhi4ABWP+O4AM1NqPBuy0OrApV5LO6BrrgnhtAHS2NH6RrVk9OL181tTi8A=="],
 
     "@medialit/api": ["@medialit/api@workspace:apps/api"],
+
+    "@medialit/auth": ["@medialit/auth@workspace:packages/auth"],
 
     "@medialit/cli": ["@medialit/cli@workspace:packages/cli"],
 
