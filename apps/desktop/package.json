@@ -22,7 +22,7 @@
         "lucide": "0.487.0"
     },
     "devDependencies": {
-        "@codelitdev/design-system": "0.17.0",
+        "@codelitdev/design-system": "0.18.0",
         "@tauri-apps/cli": "^2.0.0",
         "@types/bun": "^1.2.0",
         "sharp": "0.35.5",
