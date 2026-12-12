@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, scryptSync } from "node:crypto";
 import { mkdir, stat } from "node:fs/promises";
 import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -74,8 +74,9 @@ async function remoteFor(endpoint: string) {
         const apiKey = process.env.MEDIALIT_API_KEY;
         return {
             remote: new HttpRemote({ endpoint, auth: { apiKey } }),
-            // The key decides the app; its hash stands in for the app ID.
-            account: `key:${createHash("sha256").update(apiKey).digest("hex").slice(0, 16)}`,
+            // The key decides the app, so the key stands in for the app ID,
+            // through a slow derivation since the result is kept on disk.
+            account: `key:${scryptSync(apiKey, "medialit-sync", 16).toString("hex")}`,
         };
     }
     let appId: string | undefined;
