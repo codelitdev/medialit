@@ -1,5 +1,16 @@
 # @medialit/cli
 
+## 0.7.0
+
+### Minor Changes
+
+- e1b192b: Browse files by folder. `client.folders(folder)` lists the folders directly inside a folder, with how many files each holds and their size, and `client.list(page, limit, { folder, subfolders: false })` lists only the files directly in it. In the CLI, `medialit folders [folder]` shows both. Folders come from the files' groups: a file in `/photos/2026` puts `2026` inside `/photos`.
+
+### Patch Changes
+
+- Updated dependencies [e1b192b]
+    - medialit@0.8.0
+
 ## 0.6.0
 
 ### Minor Changes

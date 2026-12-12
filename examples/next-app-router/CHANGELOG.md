@@ -1,5 +1,12 @@
 # @example/next-app-router
 
+## 0.1.11
+
+### Patch Changes
+
+- Updated dependencies [e1b192b]
+    - medialit@0.8.0
+
 ## 0.1.10
 
 ### Patch Changes

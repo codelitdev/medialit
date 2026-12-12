@@ -1,5 +1,12 @@
 # @example/express
 
+## 0.1.6
+
+### Patch Changes
+
+- Updated dependencies [e1b192b]
+    - medialit@0.8.0
+
 ## 0.1.5
 
 ### Patch Changes
