@@ -30,6 +30,22 @@ const viewers: Record<MediaPreview, NativeViewer> = {
             loading: () => <ViewerLoading />,
         }),
     },
+    csv: {
+        label: "CSV",
+        fullScreenOnMobile: true,
+        Component: dynamic(() => import("./csv-viewer"), {
+            ssr: false,
+            loading: () => <ViewerLoading />,
+        }),
+    },
+    text: {
+        label: "Text",
+        fullScreenOnMobile: true,
+        Component: dynamic(() => import("./text-viewer"), {
+            ssr: false,
+            loading: () => <ViewerLoading />,
+        }),
+    },
 };
 
 export function nativeViewerFor(media: MediaListItem): NativeViewer | null {
