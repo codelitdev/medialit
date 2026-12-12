@@ -1,0 +1,144 @@
+name: Desktop release
+
+# Builds the desktop app's installers on a `desktop-v*` tag, publishes them
+# as a GitHub release, and points the app's updater at them.
+#
+# To release: bump the version in apps/desktop/package.json,
+# src-tauri/tauri.conf.json and src-tauri/Cargo.toml, merge, then push a tag
+# such as `desktop-v0.2.0` on that commit.
+#
+# Secrets:
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#       Sign the update packages. The app trusts only the matching public
+#       key in tauri.conf.json, so losing this key means installed apps
+#       can no longer update.
+#   AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID (optional)
+#       With the TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT and
+#       TRUSTED_SIGNING_PROFILE repository variables, sign the Windows
+#       binaries and installer with Azure Trusted Signing, so SmartScreen
+#       does not warn. Without them the installer is built unsigned.
+
+on:
+    push:
+        tags: ["desktop-v*"]
+
+concurrency:
+    group: desktop-release
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    windows:
+        runs-on: windows-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri
+
+            - run: bun install --frozen-lockfile
+
+            - name: Check the tag matches the app's version
+              working-directory: apps/desktop
+              run: bun scripts/release.ts check-version "${{ github.ref_name }}"
+
+            - name: Test the sidecar and the window's helpers
+              run: bun --filter @medialit/desktop test
+
+            - name: Set up Azure Trusted Signing
+              if: vars.TRUSTED_SIGNING_ACCOUNT != ''
+              working-directory: apps/desktop
+              shell: bash
+              env:
+                  ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+                  ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+                  PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+              run: |
+                  cargo install trusted-signing-cli --locked
+                  bun -e '
+                    const { ENDPOINT, ACCOUNT, PROFILE } = process.env;
+                    const signCommand = `trusted-signing-cli -e ${ENDPOINT} -a ${ACCOUNT} -c ${PROFILE} -d MediaLit %1`;
+                    await Bun.write("signing.json", JSON.stringify({ bundle: { windows: { signCommand } } }));
+                  '
+                  echo "TAURI_EXTRA_CONFIG=--config signing.json" >> "$GITHUB_ENV"
+
+            - name: Build the installer
+              working-directory: apps/desktop
+              shell: bash
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+                  AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+                  AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+                  AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+              run: |
+                  bun run build:sidecar
+                  bun run build:ui
+                  bun x tauri build --bundles nsis $TAURI_EXTRA_CONFIG
+
+            - name: Check the installer's signature
+              if: vars.TRUSTED_SIGNING_ACCOUNT != ''
+              shell: pwsh
+              run: |
+                  $installer = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+                  $signature = Get-AuthenticodeSignature $installer.FullName
+                  if ($signature.Status -ne "Valid") { throw "The installer is not signed: $($signature.Status)" }
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: windows
+                  path: |
+                      apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+                      apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+                  if-no-files-found: error
+
+    publish:
+        needs: [windows]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        env:
+            GH_TOKEN: ${{ github.token }}
+            TAG: ${{ github.ref_name }}
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: actions/download-artifact@v4
+              with:
+                  path: dist
+                  merge-multiple: true
+
+            - name: Write the update manifest
+              run: bun apps/desktop/scripts/release.ts manifest dist "$TAG" "$GITHUB_REPOSITORY" > latest.json
+
+            - name: Publish the release
+              run: |
+                  gh release create "$TAG" dist/* \
+                      --title "MediaLit desktop ${TAG#desktop-v}" \
+                      --notes "Download and run \`MediaLit_${TAG#desktop-v}_x64-setup.exe\` to install MediaLit for Windows. Installed copies update themselves." \
+                      --latest=false
+
+            # Last, so installed apps only learn of a release that exists.
+            - name: Point the updater at it
+              run: |
+                  if ! gh release view desktop-latest > /dev/null 2>&1; then
+                      gh release create desktop-latest \
+                          --title "MediaLit desktop: update manifest" \
+                          --notes "Where installed copies of the MediaLit desktop app look for updates. Download installers from the desktop-v* releases." \
+                          --latest=false
+                  fi
+                  gh release upload desktop-latest latest.json --clobber

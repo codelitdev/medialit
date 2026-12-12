@@ -21,8 +21,10 @@
         "@tauri-apps/plugin-dialog": "^2.0.0"
     },
     "devDependencies": {
+        "@codelitdev/design-system": "0.17.0",
         "@tauri-apps/cli": "^2.0.0",
         "@types/bun": "^1.2.0",
+        "sharp": "0.35.5",
         "typescript": "^5.0.0"
     },
     "packageManager": "bun@1.4.4"

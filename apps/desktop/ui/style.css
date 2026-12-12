@@ -49,6 +49,14 @@ h1 {
     margin: 0;
     font-size: 20px;
     font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.logo {
+    width: 28px;
+    height: 28px;
 }
 
 h2 {

@@ -1,5 +1,6 @@
 /** Bundles the settings window into dist/, which Tauri serves. */
 import { cp, mkdir, rm } from "node:fs/promises";
+import { createRequire } from "node:module";
 
 await rm("dist", { recursive: true, force: true });
 await mkdir("dist", { recursive: true });
@@ -15,4 +16,11 @@ if (!result.success) {
 }
 await cp("ui/index.html", "dist/index.html");
 await cp("ui/style.css", "dist/style.css");
+// The official logo, as the design system ships it.
+await cp(
+    createRequire(import.meta.url).resolve(
+        "@codelitdev/design-system/assets/logo-medialit.svg",
+    ),
+    "dist/logo-medialit.svg",
+);
 console.log("Built dist/");

@@ -16,6 +16,10 @@ let state: DesktopState | null = null;
 /** What the user has typed but not saved, kept across re-renders. */
 const drafts: Record<string, string> = {};
 let startAtLogin = false;
+type UpdateInfo = { version: string; ready: string | null; upToDate?: boolean };
+let update: UpdateInfo | null = null;
+let updateNote = "";
+let checking = false;
 
 function send(command: Command): Promise<void> {
     return invoke("sidecar_send", { message: command });
@@ -105,6 +109,7 @@ function render(): void {
         if (state.activity.length) sections.push(activitySection());
         if (state.issues.length) sections.push(issuesSection());
     }
+    if (update) sections.push(aboutSection(update));
     app.replaceChildren(...sections);
 }
 
@@ -418,6 +423,44 @@ function preferencesSection(): HTMLElement {
     );
 }
 
+function aboutSection(info: UpdateInfo): HTMLElement {
+    const action = info.ready
+        ? el("button", {
+              class: "primary",
+              text: `Restart to update to ${info.ready}`,
+              onClick: () => invoke("install_update_now"),
+          })
+        : el("button", {
+              text: checking ? "Checking…" : "Check for updates",
+              disabled: checking,
+              onClick: async () => {
+                  checking = true;
+                  updateNote = "";
+                  render();
+                  try {
+                      update = await invoke<UpdateInfo>("check_updates");
+                      updateNote = update.upToDate
+                          ? "MediaLit is up to date."
+                          : "";
+                  } catch {
+                      updateNote =
+                          "Could not check for updates. Try again later.";
+                  }
+                  checking = false;
+                  render();
+              },
+          });
+    return el(
+        "section",
+        {},
+        el("h2", { text: "About" }),
+        el("p", { text: `MediaLit ${info.version}` }),
+        el("div", { class: "row" }, action),
+        updateNote &&
+            el("p", { class: "hint", role: "status", text: updateNote }),
+    );
+}
+
 function activitySection(): HTMLElement {
     return el(
         "section",
@@ -480,4 +523,9 @@ if (initial && "account" in initial) {
     render();
 }
 startAtLogin = await isEnabled().catch(() => false);
+update = await invoke<UpdateInfo>("update_info").catch(() => null);
+await listen<string>("update-ready", async () => {
+    update = await invoke<UpdateInfo>("update_info");
+    render();
+});
 render();
