@@ -10,7 +10,14 @@ import {
     type UploadStatus,
 } from "./upload-files";
 
-export default function UploadButton({ appId }: { appId: string }) {
+export default function UploadButton({
+    appId,
+    folder,
+}: {
+    appId: string;
+    /** The folder being browsed, such as /photos; uploads go in it. */
+    folder?: string;
+}) {
     const inputRef = useRef<HTMLInputElement>(null);
     const router = useRouter();
     const [busy, setBusy] = useState(false);
@@ -29,6 +36,7 @@ export default function UploadButton({ appId }: { appId: string }) {
             appId,
             files,
             setStatus,
+            folder,
         );
         setStatus(null);
         if (uploadError) setError(uploadError);
@@ -56,6 +64,9 @@ export default function UploadButton({ appId }: { appId: string }) {
                 type="button"
                 className="workspace-button"
                 disabled={busy}
+                title={
+                    folder && folder !== "/" ? `Upload to ${folder}` : undefined
+                }
                 onClick={() => inputRef.current?.click()}
             >
                 {busy ? <LoaderCircle className="animate-spin" /> : <Upload />}

@@ -52,7 +52,7 @@ router.post(
                             caption: { type: "string" },
                             access: { type: "string", enum: ["public", "private"] },
                             group: { type: "string" },
-                            uniquePath: { type: "string", enum: ["true", "false"], description: "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Fails with 409 when a sealed file in the app is already there, ignoring case." },
+                            uniquePath: { type: "string", enum: ["true", "false"], description: "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Always on when group starts with /. Fails with 409 when a sealed file in the app is already there, ignoring case." },
                             replaces: { type: "string", description: "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file." },
                             replacesVersion: { type: "string", description: "With replaces: replace the file only if it is still at this version, checked now and again at seal. Fails with 412 otherwise." }
                         },
@@ -81,7 +81,7 @@ router.post(
             }
         }
         #swagger.responses[409] = {
-            description: 'Sent with uniquePath, and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.',
+            description: 'The upload keeps a unique path (sent with uniquePath, or its group starts with /), and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.',
             content: {
                 "application/json": {
                     schema: { $ref: '#/components/schemas/PathTaken' }

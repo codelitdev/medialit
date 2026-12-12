@@ -374,12 +374,13 @@ export async function runIntegrationTests(
         folder: string | null,
         fileName: string,
         status: number,
+        unique = true,
     ): Promise<string> {
         const metadata: Record<string, string> = {
             fileName,
             mimeType: "image/png",
-            uniquePath: "true",
         };
+        if (unique) metadata.uniquePath = "true";
         if (folder !== null) metadata.group = folder;
         const response = await request(
             url("media/create/resumable"),
@@ -494,12 +495,31 @@ export async function runIntegrationTests(
         assert.equal((await stats()).storage, storageBefore + png.length);
         log("PASS path: kept on upload, and a taken path is refused (409)");
 
-        // Without uniquePath nothing changes: the same name is allowed.
-        const legacy = await formUploadAt(folder, "Beach.png", 200, false);
-        assert.equal(legacy.uniquePath, false);
-        await sealRunMedia(legacy);
-        await deleteRunMedia(text(legacy.mediaId, "mediaId"));
-        log("PASS path: uploads without uniquePath may share a name");
+        // A folder group keeps a unique path without the flag, so the same
+        // name is refused there too.
+        const unflagged = await formUploadAt(lower, "BEACH.png", 409, false);
+        assert.match(text(unflagged.error, "error"), /already exists at path/);
+        assert.match(
+            await tusCreateAt(lower, "BEACH.png", 409, false),
+            /already exists at path/,
+        );
+        const implied = await formUploadAt(folder, "Implied.png", 200, false);
+        assert.equal(implied.uniquePath, true);
+        await deleteRunMedia(text(implied.mediaId, "mediaId"));
+        log("PASS path: a folder group keeps unique paths without uniquePath");
+
+        // A free-text group, with no leading slash, is a label: files in it
+        // may share a name, as before.
+        const label = `${group}-label`;
+        const labelled = await formUploadAt(label, "Beach.png", 200, false);
+        assert.equal(labelled.uniquePath, false);
+        await sealRunMedia(labelled);
+        const sameName = await formUploadAt(label, "Beach.png", 200, false);
+        assert.equal(sameName.uniquePath, false);
+        await sealRunMedia(sameName);
+        await deleteRunMedia(text(labelled.mediaId, "mediaId"));
+        await deleteRunMedia(text(sameName.mediaId, "mediaId"));
+        log("PASS path: files in a free-text group may share a name");
 
         // A file uploaded with no group is at the root: it holds its name
         // there against unique-path uploads with no group or group "/", and

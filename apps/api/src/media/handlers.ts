@@ -58,8 +58,8 @@ import {
 import {
     InvalidPathError,
     PathTakenError,
-    isUniquePathFlag,
     normalizeFolderFilter,
+    wantsUniquePath,
     uniqueLocation,
 } from "./media-path";
 
@@ -126,7 +126,8 @@ export async function uploadMedia(
     const { access, caption } = received.fields;
     // A signature's group wins over the form's.
     const group = req.group ?? received.fields.group;
-    const uniquePath = isUniquePathFlag(received.fields.uniquePath);
+    // Always on in a folder group, such as /photos.
+    const uniquePath = wantsUniquePath(received.fields.uniquePath, group);
 
     const { error } = validateUploadOptions(received.fields);
     let invalid = error?.message;

@@ -8,6 +8,7 @@ import { pathTaken } from "./media";
 import {
     InvalidPathError,
     PathTakenError,
+    isFolderGroup,
     uniqueLocation,
 } from "../../media/media-path";
 import { ifVersionSchema, mediaSchema } from "./schemas";
@@ -51,13 +52,13 @@ const uploadInputSchema = z.object({
         .string()
         .optional()
         .describe(
-            "Group label for organizing files. With uniquePath, the file's folder, such as /photos/2026",
+            "Group for organizing files. A group starting with /, such as /photos/2026, is a folder: the file always keeps a unique path in it. Other groups are free-text labels",
         ),
     uniquePath: z
         .boolean()
         .optional()
         .describe(
-            "Keep the file at a unique path: group is its folder and fileName its name. Fails with a conflict when a sealed file in the app is already there, ignoring case",
+            "Keep the file at a unique path: group is its folder and fileName its name. Always on for a group starting with /. Fails with a conflict when a sealed file in the app is already there, ignoring case",
         ),
     replaces: z
         .string()
@@ -100,7 +101,11 @@ export async function handleUploadMediaTool({
         });
     }
 
-    if (args.uniquePath && !args.replaces) {
+    // Always on in a folder group, such as /photos.
+    const uniquePath =
+        !args.replaces &&
+        (Boolean(args.uniquePath) || isFolderGroup(args.group));
+    if (uniquePath) {
         try {
             uniqueLocation(args.group, args.fileName);
         } catch (err) {
@@ -153,7 +158,7 @@ export async function handleUploadMediaTool({
             access: args.access || "private",
             caption: args.caption || "",
             group: args.group,
-            uniquePath: args.uniquePath && !args.replaces,
+            uniquePath,
             replaces: args.replaces,
             replacesVersion: args.replacesVersion,
         });

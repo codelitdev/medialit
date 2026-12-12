@@ -35,7 +35,7 @@ import {
     findSealedMediaIdAtPath,
     getUploadingMediaSize,
 } from "@/db";
-import { PathTakenError, uniqueLocation } from "./media-path";
+import { PathTakenError, isFolderGroup, uniqueLocation } from "./media-path";
 import { hasEnoughStorage } from "./storage-middleware";
 import { deleteQuietly, makeWorkDir, removeWorkDir } from "./work-files";
 import {
@@ -225,7 +225,8 @@ export async function finalizeStoredUpload(
         // Refuse a taken path before any more work. Seal checks again: until
         // then another upload can still take it.
         const location =
-            upload.uniquePath && !upload.replaces
+            (upload.uniquePath || isFolderGroup(upload.group)) &&
+            !upload.replaces
                 ? uniqueLocation(upload.group, upload.originalFileName)
                 : undefined;
         if (

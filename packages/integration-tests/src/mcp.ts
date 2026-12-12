@@ -743,6 +743,18 @@ export async function runMcpIntegrationTests(
         );
         assert.equal(takenDetails.existingMediaId, pathedId);
         assert.equal(takenDetails.existingVersion, 1);
+        // A folder group keeps unique paths without uniquePath too.
+        assert.deepEqual(
+            toolErrorOf(
+                await client.callToolResult("upload_media", {
+                    fileBase64: png.toString("base64"),
+                    fileName: "A.png",
+                    mimeType: "image/png",
+                    group: folder,
+                }),
+            ),
+            { code: "conflict", reason: "path_taken" },
+        );
         assert.deepEqual(toolErrorOf(await uploadAt(folder, "bad?.png")), {
             code: "validation_failed",
             reason: "invalid_path",

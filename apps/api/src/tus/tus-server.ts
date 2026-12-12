@@ -29,8 +29,8 @@ import { hashTusWrites } from "../media/content-hash";
 import {
     InvalidPathError,
     PathTakenError,
-    isUniquePathFlag,
     uniqueLocation,
+    wantsUniquePath,
 } from "../media/media-path";
 import { findSealedMediaIdAtPath } from "@/db";
 import {
@@ -232,8 +232,10 @@ export async function handleTusUploadCreate(req: any, upload: any) {
             }
             throw err;
         }
-        const uniquePath = !replaces && isUniquePathFlag(metadata.uniquePath);
         let uploadFolder = uploadGroup(group, metadata.group);
+        // Always on in a folder group, such as /photos.
+        const uniquePath =
+            !replaces && wantsUniquePath(metadata.uniquePath, uploadFolder);
         if (uniquePath) {
             try {
                 const location = uniqueLocation(uploadFolder, fileName);

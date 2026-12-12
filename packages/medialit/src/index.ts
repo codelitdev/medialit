@@ -20,7 +20,8 @@ export interface UploadOptions {
     group?: string;
     /** Keep the file at a unique path: `group` is its folder, such as
      * `/photos/2026`, and `fileName` its name. Fails with 409 when a sealed
-     * file in the app is already there, ignoring case. */
+     * file in the app is already there, ignoring case. Always on when
+     * `group` starts with `/`. */
     uniquePath?: boolean;
     access?: "private" | "public";
     caption?: string;
