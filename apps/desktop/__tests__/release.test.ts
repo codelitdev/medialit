@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
     appVersions,
     manifest,
     platformOf,
+    syncVersions,
     versionFromTag,
 } from "../scripts/release";
 
@@ -17,6 +21,49 @@ describe("desktop release helpers", () => {
     test("the app's three version fields agree", async () => {
         const versions = Object.values(await appVersions());
         expect(new Set(versions).size).toBe(1);
+    });
+
+    test("sync-version copies package.json's version into the Tauri and Cargo files", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "desktop-version-"));
+        try {
+            const app = join(import.meta.dir, "..");
+            await cp(join(app, "package.json"), join(dir, "package.json"));
+            for (const file of [
+                "tauri.conf.json",
+                "Cargo.toml",
+                "Cargo.lock",
+            ]) {
+                await cp(
+                    join(app, "src-tauri", file),
+                    join(dir, "src-tauri", file),
+                );
+            }
+            const pkg = JSON.parse(
+                await readFile(join(dir, "package.json"), "utf8"),
+            );
+            pkg.version = "9.8.7";
+            await writeFile(join(dir, "package.json"), JSON.stringify(pkg));
+
+            expect(await syncVersions(dir)).toBe("9.8.7");
+            const conf = JSON.parse(
+                await readFile(join(dir, "src-tauri/tauri.conf.json"), "utf8"),
+            );
+            expect(conf.version).toBe("9.8.7");
+            const cargo = await readFile(
+                join(dir, "src-tauri/Cargo.toml"),
+                "utf8",
+            );
+            expect(cargo).toMatch(/^version = "9\.8\.7"$/m);
+            const lock = await readFile(
+                join(dir, "src-tauri/Cargo.lock"),
+                "utf8",
+            );
+            expect(lock).toMatch(
+                /name = "medialit-desktop"\r?\nversion = "9\.8\.7"/,
+            );
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
     });
 
     test("maps installers to updater platforms", () => {
