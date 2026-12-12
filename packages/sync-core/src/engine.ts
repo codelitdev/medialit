@@ -102,6 +102,24 @@ export interface FileIssue {
     permanent: boolean;
 }
 
+/** What the next round would do, without doing it. */
+export interface SyncPreview {
+    uploads: number;
+    downloads: number;
+    conflicts: number;
+    /** Files that would go to MediaLit's trash. */
+    remoteDeletes: number;
+    /** Files that would go to this computer's trash. */
+    localDeletes: number;
+    moves: number;
+    bytesUp: number;
+    bytesDown: number;
+    /** Files still being written, left for a later round. */
+    waiting: number;
+    files: Activity[];
+    issues: FileIssue[];
+}
+
 export interface SyncResult {
     activity: Activity[];
     issues: FileIssue[];
@@ -167,7 +185,11 @@ const MASS_DELETE_MIN = 5;
 export type SyncEvents = {
     status: [SyncStatus];
     activity: [Activity];
+    /** A file that could not be synced, the first time it comes up. */
     issue: [FileIssue];
+    /** Every file that could not be synced in the round just finished.
+     * Replaces the last list: a file missing from it synced or went away. */
+    issues: [FileIssue[]];
 };
 
 type Listener<K extends keyof SyncEvents> = (...args: SyncEvents[K]) => void;
@@ -182,6 +204,7 @@ export class SyncEngine {
             status: new Set(),
             activity: new Set(),
             issue: new Set(),
+            issues: new Set(),
         };
 
     on<K extends keyof SyncEvents>(
@@ -361,53 +384,134 @@ export class SyncEngine {
             this.kickTimer = null;
             this.kickAt = Infinity;
             this.wanted = true;
-            if (!this.running) this.running = this.loop();
+            // Cleared in .finally, which runs after this assignment even
+            // when the loop has nothing to do: a finally inside loop() would
+            // run first and leave a settled promise here for good.
+            if (!this.running) {
+                this.running = this.loop().finally(() => {
+                    this.running = null;
+                });
+            }
         }, delayMs);
     }
 
     private async loop(): Promise<void> {
-        try {
-            while (this.wanted && this.started && !this.paused) {
-                this.wanted = false;
-                try {
-                    const result = await this.syncOnce();
-                    this.offlineAttempts = 0;
-                    if (!this.started || this.paused) break;
+        while (this.wanted && this.started && !this.paused) {
+            this.wanted = false;
+            try {
+                const result = await this.syncOnce();
+                this.offlineAttempts = 0;
+                if (!this.started || this.paused) break;
+                this.setStatus({
+                    state: "idle",
+                    lastSyncedAt: this.lastSyncedAt,
+                });
+                if (result.pending) this.kick(this.settleMs);
+            } catch (error) {
+                if (!this.started) break;
+                if (error instanceof OfflineError) {
+                    const delay = Math.min(
+                        60_000,
+                        5_000 * 2 ** this.offlineAttempts++,
+                    );
                     this.setStatus({
-                        state: "idle",
-                        lastSyncedAt: this.lastSyncedAt,
+                        state: "offline",
+                        message: error.message,
+                        retryAt: new Date(Date.now() + delay),
                     });
-                    if (result.pending) this.kick(this.settleMs);
-                } catch (error) {
-                    if (!this.started) break;
-                    if (error instanceof OfflineError) {
-                        const delay = Math.min(
-                            60_000,
-                            5_000 * 2 ** this.offlineAttempts++,
-                        );
-                        this.setStatus({
-                            state: "offline",
-                            message: error.message,
-                            retryAt: new Date(Date.now() + delay),
-                        });
-                        this.kick(delay);
-                    } else {
-                        this.setStatus({
-                            state: "error",
-                            message: message(error),
-                        });
-                        this.kick(this.pollIntervalMs);
-                    }
+                    this.kick(delay);
+                } else {
+                    this.setStatus({
+                        state: "error",
+                        message: message(error),
+                    });
+                    this.kick(this.pollIntervalMs);
                 }
             }
-        } finally {
-            this.running = null;
         }
     }
 
     private setStatus(status: SyncStatus): void {
         this.current = status;
         this.emit("status", status);
+    }
+
+    /**
+     * Reads the server's changes and scans the folder, then reports what a
+     * round would do, changing nothing. Shown before the first sync.
+     */
+    async preview(): Promise<SyncPreview> {
+        while (this.cycle) await this.cycle.catch(() => undefined);
+        const index = this.openIndex();
+        if (!(await stat(this.root).catch(() => null))?.isDirectory()) {
+            throw new Error(`The sync folder is missing: ${this.root}`);
+        }
+        await this.pull(index);
+        const plan = await this.plan(index);
+        const preview: SyncPreview = {
+            uploads: 0,
+            downloads: 0,
+            conflicts: 0,
+            remoteDeletes: 0,
+            localDeletes: 0,
+            moves: 0,
+            bytesUp: 0,
+            bytesDown: 0,
+            waiting: plan.waiting,
+            files: [],
+            issues: plan.issues,
+        };
+        for (const action of plan.actions) {
+            const path = pathOf(action);
+            switch (action.kind) {
+                case "upload":
+                case "replace":
+                case "reupload":
+                    preview.uploads++;
+                    preview.bytesUp += action.local.size;
+                    preview.files.push({
+                        kind: action.kind === "replace" ? "replace" : "upload",
+                        path,
+                    });
+                    break;
+                case "download":
+                    preview.downloads++;
+                    preview.bytesDown += action.remote.size;
+                    preview.files.push({ kind: "download", path });
+                    break;
+                case "conflict":
+                    preview.conflicts++;
+                    preview.bytesUp += action.local.size;
+                    preview.bytesDown += action.remote.size;
+                    preview.files.push({ kind: "conflict", path });
+                    break;
+                case "trash-remote":
+                    preview.remoteDeletes++;
+                    preview.files.push({ kind: "trash-remote", path });
+                    break;
+                case "trash-local":
+                    preview.localDeletes++;
+                    preview.files.push({ kind: "trash-local", path });
+                    break;
+                case "move-local":
+                    preview.moves++;
+                    preview.files.push({
+                        kind: "move-local",
+                        path: action.remote.path,
+                        from: path,
+                    });
+                    break;
+                case "move-remote":
+                    preview.moves++;
+                    preview.files.push({
+                        kind: "move-remote",
+                        path,
+                        from: action.base.path,
+                    });
+                    break;
+            }
+        }
+        return preview;
     }
 
     private async runCycle(): Promise<SyncResult> {
@@ -430,6 +534,7 @@ export class SyncEngine {
                 this.emit("issue", issue);
             }
         }
+        this.emit("issues", result.issues);
         this.lastSyncedAt = this.now();
         return result;
     }
@@ -478,10 +583,12 @@ export class SyncEngine {
         actions: Action[];
         issues: FileIssue[];
         pending: boolean;
+        waiting: number;
     }> {
         const actions: Action[] = [];
         const issues: FileIssue[] = [];
         let pending = false;
+        const waiting = new Set<string>();
 
         const base = index.allBase();
         const baseIds = new Set(base.map((entry) => entry.mediaId));
@@ -576,6 +683,7 @@ export class SyncEngine {
             }
             if (this.now().getTime() - file.mtimeMs < this.settleMs) {
                 pending = true;
+                waiting.add(key);
                 return null;
             }
             try {
@@ -813,7 +921,7 @@ export class SyncEngine {
         }
 
         actions.sort((a, b) => ORDER[a.kind] - ORDER[b.kind]);
-        return { actions, issues, pending };
+        return { actions, issues, pending, waiting: waiting.size };
     }
 
     private async execute(

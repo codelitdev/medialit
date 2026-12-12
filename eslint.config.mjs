@@ -49,7 +49,9 @@ export default defineConfig([
     "**/components/ui/**",
     "**/.next/**",
     "**/next-env.d.ts",
-    "**/*.generated.ts"
+    "**/*.generated.ts",
+    "apps/desktop/src-tauri/target/**",
+    "apps/desktop/src-tauri/gen/**"
   ]),
   { files: ["**/*.{js,mjs,cjs,ts,jsx,tsx}"], plugins: { js }, extends: ["js/recommended"] },
   { files: ["**/*.{js,mjs,cjs,ts,jsx,tsx}"], languageOptions: { globals: { ...globals.browser, ...globals.node } } },

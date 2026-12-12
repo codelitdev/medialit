@@ -4,3 +4,6 @@ dist
 apps/api/src/db/schema/billing.generated.ts
 .codelit-platform.json
 .github/workflows/platform-conformance.yml
+apps/desktop/src-tauri/target
+apps/desktop/src-tauri/gen
+apps/desktop/src-tauri/binaries
