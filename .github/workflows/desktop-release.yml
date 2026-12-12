@@ -50,7 +50,12 @@ jobs:
 
             - name: Check the tag matches the app's version
               working-directory: apps/desktop
-              run: bun scripts/release.ts check-version "${{ github.ref_name }}"
+              shell: bash
+              # Through the environment, never pasted into the script: a tag
+              # name can hold shell characters.
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: bun scripts/release.ts check-version "$TAG"
 
             - name: Test the sidecar and the window's helpers
               run: bun --filter @medialit/desktop test
