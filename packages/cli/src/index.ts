@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import { parseCliArgs } from "./args";
 import * as commands from "./commands";
+import { sync } from "./sync";
 
 const HELP = `Usage: medialit <command> [options]
 
@@ -27,12 +28,13 @@ Commands:
   webhooks rm <id>        Delete an endpoint
   settings                Show the app's media settings
   settings set            Change media settings (options below)
+  sync <folder>           Keep a folder in two-way sync with the app
 
 Options:
   --endpoint <url>      MediaLit server, for self-hosted instances
                         (default: the server you last logged in to,
                         or https://api.medialit.cloud)
-  --json                Print JSON
+  --json                Print JSON (sync: one JSON object per event)
   --public              upload: make files public. ls: only public files
   --private             ls: only private files
   --caption <text>      upload, update: caption for the files
@@ -44,7 +46,9 @@ Options:
                         update: move the file there
   --dir <folder>        upload: put each file at <folder>/<file name>, as
                         a unique path. ls: files in that folder and below.
-                        update: move the file to that folder
+                        update: move the file to that folder.
+                        sync: the MediaLit folder to sync with
+                        (default: the whole app)
   --temp                upload: don't seal, so unused files are deleted
   --replace <id>        upload: replace that file's content with the one
                         file given (same extension). It keeps its ID, URL,
@@ -55,6 +59,9 @@ Options:
   --name <name>         update: the file's new name, same extension
   --page <n>, --limit <n>   ls, trash: page through files
   --yes                 trash empty: confirm permanently deleting
+  --once                sync: sync once, print a summary and exit
+  --ignore <pattern>    sync: skip matching files, such as '*.psd' or
+                        'drafts/**'. Repeat for more patterns
   --no-browser          login: print the URL instead of opening it
   --url <url>           webhooks update: new receiving URL
   --events <list>       webhooks create/update: comma-separated events,
@@ -132,6 +139,14 @@ async function main(argv: string[]): Promise<void> {
             return commands.webhooks(args, flags);
         case "settings":
             return commands.settings(args, flags);
+        case "sync":
+            return sync(args, {
+                endpoint: values.endpoint,
+                json: values.json,
+                once: values.once,
+                dir: values.dir,
+                ignore: values.ignore,
+            });
         default:
             throw new Error(
                 `Unknown command "${command}". Run \`medialit --help\`.`,

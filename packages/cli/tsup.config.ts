@@ -7,6 +7,6 @@ export default defineConfig({
     clean: true,
     banner: { js: "#!/usr/bin/env node" },
     outExtension: () => ({ js: ".mjs" }),
-    // A private workspace package, so it ships inside the CLI's bundle.
-    noExternal: ["@medialit/auth"],
+    // Private workspace packages, so they ship inside the CLI's bundle.
+    noExternal: ["@medialit/auth", "@medialit/sync-core"],
 });

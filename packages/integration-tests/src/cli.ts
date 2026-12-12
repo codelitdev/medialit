@@ -18,7 +18,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,6 +58,7 @@ const EXPECTED_CLI_COMMANDS = [
     "seal",
     "settings",
     "settings set",
+    "sync",
     "trash",
     "trash empty --yes",
     "trash restore",
@@ -859,6 +860,105 @@ export async function runCliIntegrationTests(
             ]);
         }
         log("PASS upload --webp off keeps the PNG and its hash with WebP on");
+
+        // `medialit sync --once` both ways (issue #334): a folder of a PNG
+        // and a text file goes up, a file uploaded elsewhere comes down, and
+        // a run with nothing new transfers nothing.
+        const syncDir = join(workDir, "sync");
+        const syncFolder = `/${group}/sync`;
+        const note = Buffer.from("synced by medialit sync\n");
+        await mkdir(join(syncDir, "photos"), { recursive: true });
+        await writeFile(
+            join(syncDir, "photos", "pic.png"),
+            Uint8Array.from(png),
+        );
+        await writeFile(join(syncDir, "note.txt"), Uint8Array.from(note));
+        // The engine waits for files to settle before uploading them.
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const syncOnce = async () => {
+            const result = await ok([
+                "sync",
+                syncDir,
+                "--once",
+                "--json",
+                "--dir",
+                syncFolder,
+            ]);
+            return result.stdout
+                .trim()
+                .split("\n")
+                .filter(Boolean)
+                .map((line) => object(JSON.parse(line), "sync event"));
+        };
+        const activity = (events: JsonObject[]) =>
+            events
+                .filter((event) => event.event === "activity")
+                .map((event) => `${event.kind} ${event.path}`)
+                .sort();
+        uploadAttempted = true;
+        const first = await syncOnce();
+        const synced = (await json([
+            "ls",
+            "--dir",
+            syncFolder,
+        ])) as JsonObject[];
+        for (const media of synced) pending.add(text(media.mediaId, "mediaId"));
+        assert.deepEqual(activity(first), [
+            "upload note.txt",
+            "upload photos/pic.png",
+        ]);
+        const syncedPng = synced.find(
+            (media) => media.originalFileName === "pic.png",
+        );
+        assert(syncedPng, "the synced PNG is listed");
+        assert.equal(syncedPng.group, `${syncFolder}/photos`);
+        const syncedPngMedia = object(
+            await json(withId("get", text(syncedPng.mediaId, "mediaId"))),
+            "media",
+        );
+        assert.equal(syncedPngMedia.size, png.length);
+        assert.equal(syncedPngMedia.sha256, sha256(png));
+        await checkProcessing(syncedPngMedia, "sealed");
+        assert.deepEqual(
+            await download(
+                (
+                    await ok(withId("get", text(syncedPng.mediaId, "mediaId")))
+                ).stdout.trim(),
+            ),
+            png,
+        );
+        const syncedNote = synced.find(
+            (media) => media.originalFileName === "note.txt",
+        );
+        assert(syncedNote, "the synced text file is listed");
+        assert.equal(syncedNote.size, note.length);
+
+        const remoteNote = join(workDir, "from-elsewhere.txt");
+        const remoteBytes = Buffer.from("uploaded with medialit upload\n");
+        await writeFile(remoteNote, Uint8Array.from(remoteBytes));
+        const [uploadedElsewhere] = (await json([
+            "upload",
+            remoteNote,
+            "--path",
+            `${syncFolder}/from-elsewhere.txt`,
+        ])) as unknown[];
+        pending.add(
+            text(object(uploadedElsewhere, "upload result").mediaId, "mediaId"),
+        );
+        const second = await syncOnce();
+        assert.deepEqual(activity(second), ["download from-elsewhere.txt"]);
+        assert.deepEqual(
+            await readFile(join(syncDir, "from-elsewhere.txt")),
+            remoteBytes,
+        );
+
+        const third = await syncOnce();
+        assert.deepEqual(activity(third), []);
+        assert.deepEqual(
+            third.find((event) => event.event === "done"),
+            { event: "done", activity: 0, issues: 0, pending: false },
+        );
+        log("PASS sync --once uploads, downloads, and then has nothing to do");
 
         if (testLogin) {
             await checkLoginReachesSignIn();
