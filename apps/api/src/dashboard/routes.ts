@@ -22,6 +22,7 @@ import {
     type ApiKeyRecord,
     type AppMediaSummary,
     type AppRecord,
+    listFolders,
 } from "@/db";
 import type { ApiKey } from "@medialit/models";
 import { createApiKey, MAX_ACTIVE_API_KEYS_PER_APP } from "../apikey/queries";
@@ -42,7 +43,7 @@ import mediaService from "../media/service";
 import { sealErrorStatus } from "../media/handlers";
 import { mediaKind, parseMediaKind } from "../media/kind";
 import { mediaPreview } from "../media/preview";
-import { PathTakenError } from "../media/media-path";
+import { normalizeFolderFilter, PathTakenError } from "../media/media-path";
 import { pathTakenBody } from "../media/preconditions";
 import { MediaBusyError } from "../media/replace";
 import {
@@ -187,6 +188,13 @@ function queryInteger(value: unknown, fallback: number): number | null {
     if (value === undefined || value === "") return fallback;
     if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
     return Number(value);
+}
+
+/** A `folder` query value, normalized, such as `/photos`; undefined when
+ * missing. Only files directly in it are listed. */
+function queryFolder(value: unknown): string | undefined {
+    if (typeof value !== "string" || value.length > 1024) return undefined;
+    return normalizeFolderFilter(value);
 }
 
 function querySearch(value: unknown): string | undefined {
@@ -442,8 +450,22 @@ export function createDashboardRouter(auth: MedialitAuth) {
             appId: owned.app.id,
             search: querySearch(req.query.search),
             kind: parseMediaKind(req.query.kind),
+            inFolder: queryFolder(req.query.folder),
         });
         res.json({ count });
+    });
+
+    /* The folders directly inside `folder` (`/` when left out). */
+    router.get("/api/apps/:appId/folders", async (req, res) => {
+        const owned = await ownedApp(req, res);
+        if (!owned) return;
+        const folder = queryFolder(req.query.folder) ?? "/";
+        const folders = await listFolders({
+            userId: owned.user.id,
+            appId: owned.app.id,
+            folder,
+        });
+        res.json({ folder, folders });
     });
 
     router.get("/api/apps/:appId/stats", async (req, res) => {
@@ -692,6 +714,7 @@ export function createDashboardRouter(auth: MedialitAuth) {
             search: querySearch(req.query.search),
             kind: parseMediaKind(req.query.kind),
             sort: parseMediaSort(req.query.sort),
+            inFolder: queryFolder(req.query.folder),
         });
         res.json(result.map(withKind));
     });

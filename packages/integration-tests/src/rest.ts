@@ -588,6 +588,36 @@ export async function runIntegrationTests(
         assert.deepEqual(await list({ folder: `/${group}/Nothing` }), []);
         log("PASS path: list by folder, ignoring case");
 
+        // Browsing: the folders inside a folder, by name with their files
+        // counted (folders below included), and only the files directly in
+        // a folder with subfolders false.
+        const browsed = object(
+            await api("media/folders", { folder: `/${group}/trips` }),
+        );
+        assert.equal(browsed.folder, `/${group}/trips`);
+        assert.deepEqual(browsed.folders, [
+            { name: "2026", path: folder, files: 3, size: png.length * 3 },
+            {
+                name: "2026-old",
+                path: `${folder}-old`,
+                files: 1,
+                size: png.length,
+            },
+        ]);
+        assert.deepEqual(
+            object(await api("media/folders", { folder: `/${group}/Nothing` }))
+                .folders,
+            [],
+        );
+        const directly = (await list({ folder, subfolders: false }))
+            .map((media) => media.mediaId)
+            .sort();
+        assert.deepEqual(
+            directly,
+            [first.mediaId, tusDraft.mediaId].map(String).sort(),
+        );
+        log("PASS path: browse folders and the files directly in one");
+
         // Deleting frees the path.
         await deleteRunMedia(text(first.mediaId, "mediaId"));
         const again = await formUploadAt(folder, "beach.png", 200);

@@ -66,6 +66,25 @@ export interface MediaUpdate {
     caption?: string | null;
 }
 
+/** A folder inside another, as `folders` lists it. */
+export interface Folder {
+    /** Its name, such as `2026`. */
+    name: string;
+    /** Its path, such as `/photos/2026`. */
+    path: string;
+    /** Files in it and in the folders below it. */
+    files: number;
+    /** Their total size in bytes. */
+    size: number;
+}
+
+export interface FolderListing {
+    /** The folder listed, normalized, such as `/photos`. */
+    folder: string;
+    /** The folders directly inside it, by name. */
+    folders: Folder[];
+}
+
 export interface MediaStats {
     storage: number;
     maxStorage: number;
@@ -511,6 +530,10 @@ export class MediaLit {
             /** Only media whose group is this folder or below it, such as
              * `/photos` for `/photos` and `/photos/2026`, ignoring case. */
             folder?: string;
+            /** `false`: only media directly in `folder` (`/` when it is
+             * left out), not in the folders below it. List those with
+             * `folders`. */
+            subfolders?: boolean;
         } = {},
     ): Promise<Media[]> {
         // The API reads these from the body, not the query string.
@@ -526,6 +549,28 @@ export class MediaLit {
         if (!response.ok) {
             const error = await response.json();
             throw new Error(error.error || "Failed to list media");
+        }
+
+        return response.json();
+    }
+
+    /** The folders directly inside `folder` (`/` for the top), by name,
+     * with how many files each holds. Folders come from the media groups. To
+     * browse a folder, list its folders here and its files with
+     * `list(page, limit, { folder, subfolders: false })`. */
+    async folders(folder: string = "/"): Promise<FolderListing> {
+        const response = await fetch(`${this.endpoint}/media/folders`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...this.authHeaders(),
+            },
+            body: JSON.stringify({ folder }),
+        });
+
+        if (!response.ok) {
+            const error = await response.json();
+            throw new Error(error.error || "Failed to list folders");
         }
 
         return response.json();

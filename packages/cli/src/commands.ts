@@ -330,6 +330,47 @@ export async function list(flags: Flags): Promise<void> {
     );
 }
 
+/** Browses one folder: the folders in it, then the files directly in it. */
+export async function folders(args: string[], flags: Flags): Promise<void> {
+    const { client } = await getClient(flags.endpoint);
+    const at = args[0] ?? flags.dir ?? "/";
+    const [listing, files] = await Promise.all([
+        client.folders(at),
+        client.list(Number(flags.page || 1), Number(flags.limit || 20), {
+            folder: at,
+            subfolders: false,
+        }) as unknown as Promise<UploadedMedia[]>,
+    ]);
+    output(flags, { ...listing, files }, () => {
+        const parts: string[] = [listing.folder];
+        if (listing.folders.length) {
+            parts.push(
+                table(
+                    listing.folders.map((folder) => [
+                        `${folder.name}/`,
+                        `${folder.files} ${folder.files === 1 ? "file" : "files"}`,
+                        formatBytes(folder.size),
+                    ]),
+                ),
+            );
+        }
+        if (files.length) {
+            parts.push(
+                table(
+                    files.map((m) => [
+                        m.mediaId,
+                        m.access,
+                        formatBytes(m.size),
+                        m.originalFileName,
+                    ]),
+                ),
+            );
+        }
+        if (parts.length === 1) parts.push("Empty.");
+        return parts.join("\n\n");
+    });
+}
+
 export async function get(ids: string[], flags: Flags): Promise<void> {
     const { client } = await getClient(flags.endpoint);
     const media = (await client.get(

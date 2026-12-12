@@ -10,7 +10,7 @@ import {
     maxFileUploadSizeSubscribed,
     UPLOAD_HEARTBEAT_MS,
 } from "../config/constants";
-import { touchUploadingMediaRecord, type MediaRecord } from "@/db";
+import { listFolders, touchUploadingMediaRecord, type MediaRecord } from "@/db";
 import { abandonUpload, finalizeStoredUpload, startUpload } from "./ingest";
 import { SEAL_IN_PROGRESS } from "./seal";
 import { MULTIPART_OVERHEAD_BYTES } from "./upload-guards";
@@ -22,6 +22,7 @@ import {
 import { getSignatureFromReq } from "../signature/utils";
 import {
     getMediaSchema,
+    mediaFoldersSchema,
     mediaChangesSchema,
     trashQuerySchema,
     sealMediaSchema,
@@ -232,7 +233,7 @@ export async function getMedia(
 ) {
     const filters =
         req.body && Object.keys(req.body).length > 0 ? req.body : req.query;
-    const { page, limit, access, group, sha256, folder } = filters;
+    const { page, limit, access, group, sha256, folder, subfolders } = filters;
 
     const { error, value } = getMediaSchema.validate({
         page,
@@ -241,6 +242,7 @@ export async function getMedia(
         group,
         sha256,
         folder,
+        subfolders,
     });
 
     if (error) {
@@ -256,12 +258,35 @@ export async function getMedia(
             group,
             recordsPerPage: limit,
             sha256: value.sha256,
-            folder:
-                value.folder === undefined
-                    ? undefined
-                    : normalizeFolderFilter(value.folder),
+            ...(value.subfolders === false
+                ? { inFolder: normalizeFolderFilter(value.folder ?? "/") }
+                : {
+                      folder:
+                          value.folder === undefined
+                              ? undefined
+                              : normalizeFolderFilter(value.folder),
+                  }),
         });
         return res.status(200).json(result);
+    } catch (err: any) {
+        logger.error({ err, ...logContext(req) }, err.message);
+        return res.status(500).json({ error: err.message });
+    }
+}
+
+export async function getMediaFolders(req: any, res: any) {
+    const { error, value } = mediaFoldersSchema.validate(req.body ?? {});
+    if (error) {
+        return res.status(400).json({ error: error.message });
+    }
+    try {
+        const folder = normalizeFolderFilter(value.folder);
+        const folders = await listFolders({
+            userId: String(req.user._id ?? req.user.id),
+            appId: req.appId,
+            folder,
+        });
+        return res.status(200).json({ folder, folders });
     } catch (err: any) {
         logger.error({ err, ...logContext(req) }, err.message);
         return res.status(500).json({ error: err.message });

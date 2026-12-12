@@ -7,6 +7,7 @@ const expectedPaths = [
     "/media/changes",
     "/media/create",
     "/media/delete/{mediaId}",
+    "/media/folders",
     "/media/get",
     "/media/get/count",
     "/media/get/size",

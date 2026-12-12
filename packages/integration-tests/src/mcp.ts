@@ -45,6 +45,7 @@ const EXPECTED_MCP_TOOLS = [
     "get_media_count",
     "get_media_settings",
     "get_total_storage",
+    "list_folders",
     "list_media",
     "list_trash",
     "list_webhooks",
@@ -778,6 +779,35 @@ export async function runMcpIntegrationTests(
             [pathedId, drafts[0]].sort(),
             "list_media filtered by folder",
         );
+        // Browsing: the folder shows inside its parent, with its files
+        // counted, and only its own files are listed in it.
+        const parent = `/${group}`;
+        const inParent = await client.callTool("list_folders", {
+            folder: parent.toUpperCase(),
+        });
+        assert.deepEqual(
+            inParent.folders,
+            [{ name: "Docs", path: folder, files: 2, size: png.length * 2 }],
+            "list_folders",
+        );
+        const directlyInParent = await client.callTool("list_media", {
+            folder: parent,
+            subfolders: false,
+        });
+        assert.deepEqual(
+            directlyInParent.mediaItems,
+            [],
+            "nothing directly in the parent",
+        );
+        const directlyInFolder = await client.callTool("list_media", {
+            folder,
+            subfolders: false,
+        });
+        assert.equal(
+            (directlyInFolder.mediaItems as JsonObject[]).length,
+            2,
+            "list_media with subfolders false",
+        );
         for (const id of [pathedId, ...drafts]) {
             await deleteForGood({
                 mediaId: id,
@@ -786,7 +816,7 @@ export async function runMcpIntegrationTests(
         }
         await checkTotals(0, 0);
         log(
-            "PASS upload_media and seal_media unique paths: kept, taken paths refused, list_media by folder",
+            "PASS upload_media and seal_media unique paths: kept, taken paths refused, list_media by folder, list_folders and browsing",
         );
 
         // Replace and update in place (issue #308).

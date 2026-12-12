@@ -94,6 +94,49 @@ export const getMediaSchema = Joi.object({
         .description(
             "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`.",
         ),
+    subfolders: Joi.boolean()
+        .default(true)
+        .description(
+            "With `false`, only media directly in `folder` (`/` when `folder` is left out), not in the folders below it, as a file browser shows a folder. List those folders with POST /media/folders. A group without a leading slash, such as `avatars`, counts as the folder `/avatars`.",
+        ),
+});
+
+export const mediaFoldersSchema = Joi.object({
+    folder: Joi.string()
+        .max(1024)
+        .allow("")
+        .default("/")
+        .description(
+            "The folder to look in, such as `/photos`; `/` (the default) for the top. Case is ignored.",
+        ),
+});
+
+const folderEntrySchema = Joi.object({
+    name: Joi.string()
+        .required()
+        .description("The folder's name, such as `2026`"),
+    path: Joi.string()
+        .required()
+        .description(
+            "The folder's path, such as `/photos/2026`: pass it as `folder` to look inside",
+        ),
+    files: Joi.number()
+        .integer()
+        .required()
+        .description("Files in this folder and the folders below it"),
+    size: Joi.number().required().description("Their total size in bytes"),
+});
+
+export const mediaFoldersResponseSchema = Joi.object({
+    folder: Joi.string()
+        .required()
+        .description("The folder listed, normalized, such as `/photos`"),
+    folders: Joi.array()
+        .items(folderEntrySchema)
+        .required()
+        .description(
+            "The folders directly inside it, by name. A folder exists while it holds a file; at most 1000 are listed.",
+        ),
 });
 
 export const mediaChangesSchema = Joi.object({

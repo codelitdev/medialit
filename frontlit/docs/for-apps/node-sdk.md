@@ -131,7 +131,19 @@ const media = await medialit.list(1, 20, {
 });
 ```
 
-Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access`, `group`, `folder` and `sha256` filters. `folder` lists a folder and the folders below it, such as `/photos`; see [Unique paths](/docs/concepts#unique-paths). Filter by `sha256` to check whether a file is already uploaded; see [Content hashes](/docs/concepts#content-hashes).
+Returns a page of sealed files, newest first. The arguments are the page number, the page size and optional `access`, `group`, `folder` and `sha256` filters. `folder` lists a folder and the folders below it, such as `/photos`; see [Unique paths](/docs/concepts#unique-paths). Filter by `sha256` to check whether a file is already uploaded; see [Content hashes](/docs/concepts#content-hashes). Pass `subfolders: false` with `folder` to leave out the folders below it.
+
+## folders
+
+```ts
+const { folders } = await medialit.folders("/photos");
+const files = await medialit.list(1, 20, {
+    folder: "/photos",
+    subfolders: false,
+});
+```
+
+Returns the folders directly in a folder (`/` by default), each with its `name`, `path`, and the `files` and `size` in it and below it. See [Unique paths](/docs/concepts#unique-paths).
 
 ## changes
 

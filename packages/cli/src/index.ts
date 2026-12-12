@@ -11,6 +11,7 @@ Commands:
   whoami                  Show the server, account, app and storage used
   upload <files...>       Upload and seal files, then print their URLs
   ls                      List sealed files, newest first
+  folders [folder]        Show the folders and files in a folder (default /)
   get <id>                Print a file's URL (a fresh one for private files)
   seal <id>               Keep a temporary upload
   update <id>             Move, rename or re-caption a file; its URL stays
@@ -124,6 +125,8 @@ async function main(argv: string[]): Promise<void> {
         case "ls":
         case "list":
             return commands.list(flags);
+        case "folders":
+            return commands.folders(args, flags);
         case "get":
             return commands.get(args, flags);
         case "seal":

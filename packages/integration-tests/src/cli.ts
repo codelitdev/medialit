@@ -50,6 +50,7 @@ interface RunResult {
 }
 
 const EXPECTED_CLI_COMMANDS = [
+    "folders",
     "get",
     "login",
     "logout",
@@ -561,13 +562,35 @@ export async function runCliIntegrationTests(
         );
         const pathTable = (await ok(["ls", "--dir", `/${group}`])).stdout;
         assert.match(pathTable, new RegExp(`/${group}/Trips/Sea\\.png`));
+        // folders: the folders in a folder, then the files directly in it.
+        const top = (await json(["folders", `/${group}`])) as JsonObject;
+        assert.deepEqual(
+            (top.folders as JsonObject[]).map((folder) => [
+                String(folder.name).toLowerCase(),
+                folder.files,
+            ]),
+            [["trips", 3]],
+        );
+        assert.deepEqual(top.files, []);
+        const trips = (await json([
+            "folders",
+            `/${group}/TRIPS`,
+        ])) as JsonObject;
+        assert.deepEqual(trips.folders, []);
+        assert.equal((trips.files as JsonObject[]).length, 3);
+        assert.match(
+            (await ok(["folders", `/${group}`])).stdout,
+            /trips\/\s+3 files/i,
+        );
         await checkTotals(png.length * 3, 3);
         for (const id of pathIds) {
             await rmForGood(id);
             pending.delete(id);
         }
         await checkTotals(0, 0);
-        log("PASS upload --path and --dir, a taken path is refused, ls --dir");
+        log(
+            "PASS upload --path and --dir, a taken path is refused, ls --dir, folders",
+        );
 
         // Replace and update in place (issue #308).
         const [replacedOriginal] = (await json([

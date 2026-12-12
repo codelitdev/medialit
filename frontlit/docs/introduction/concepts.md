@@ -63,6 +63,7 @@ Upload with **`uniquePath`** to keep a file at a path that no other file in the 
 - Uploads without `uniquePath` work as before and may share a name, even with a file that has a unique path. Turn it on for every upload in a folder you want to keep unique.
 - Files without a group are at the root. A file uploaded with no group as `beach.jpg` holds the path `/beach.jpg`. A group that doesn't start with `/`, such as `avatars`, is a label, not a folder, so its files hold no path.
 - To list a folder, filter by `folder`, for example `/photos`. It includes the folders below, such as `/photos/2026`, ignores case and, unlike `group`, doesn't match `/photos-old`. `folder: "/"` lists every file at the root or in a folder, including files with no group.
+- To browse one level at a time, list the folders in a folder with `POST /media/folders` and `{ "folder": "/photos" }`, `medialit.folders("/photos")` in the Node SDK, `list_folders` over MCP or `medialit folders /photos` in the CLI. Each folder comes with its `name`, `path`, and the `files` and `size` in it and below it. Then list the files directly in the folder with `subfolders: false`. A group that doesn't start with `/`, such as `avatars`, shows up as the folder `/avatars` when you browse.
 
 ## Update files in place
 

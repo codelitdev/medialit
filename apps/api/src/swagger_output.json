@@ -1439,6 +1439,85 @@
                 "operationId": "listMedia"
             }
         },
+        "/media/folders": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "List Folders",
+                "description": "The folders directly inside a folder, with how many files each holds. Folders come from the media groups: a file in `/photos/2026` puts `2026` inside `/photos`. To browse a folder, list its folders here and its files with POST /media/get and `subfolders: false`.",
+                "responses": {
+                    "200": {
+                        "description": "Folders listed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaFoldersResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaFoldersQuery"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/media/changes": {
             "post": {
                 "tags": ["Media"],
@@ -2759,6 +2838,11 @@
                         "type": "string",
                         "maxLength": 1024,
                         "description": "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`."
+                    },
+                    "subfolders": {
+                        "type": "boolean",
+                        "description": "With `false`, only media directly in `folder` (`/` when `folder` is left out), not in the folders below it, as a file browser shows a folder. List those folders with POST /media/folders. A group without a leading slash, such as `avatars`, counts as the folder `/avatars`.",
+                        "default": true
                     }
                 },
                 "additionalProperties": false
@@ -2806,6 +2890,57 @@
                         "description": "Only changes in this folder or a folder below it, ignoring case, matched like the folder filter of POST /media/get"
                     }
                 },
+                "additionalProperties": false
+            },
+            "MediaFoldersQuery": {
+                "type": "object",
+                "properties": {
+                    "folder": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "The folder to look in, such as `/photos`; `/` (the default) for the top. Case is ignored.",
+                        "default": "/"
+                    }
+                },
+                "additionalProperties": false
+            },
+            "MediaFoldersResponse": {
+                "type": "object",
+                "properties": {
+                    "folder": {
+                        "type": "string",
+                        "description": "The folder listed, normalized, such as `/photos`"
+                    },
+                    "folders": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "description": "The folder's name, such as `2026`"
+                                },
+                                "path": {
+                                    "type": "string",
+                                    "description": "The folder's path, such as `/photos/2026`: pass it as `folder` to look inside"
+                                },
+                                "files": {
+                                    "type": "integer",
+                                    "description": "Files in this folder and the folders below it"
+                                },
+                                "size": {
+                                    "type": "number",
+                                    "format": "float",
+                                    "description": "Their total size in bytes"
+                                }
+                            },
+                            "required": ["name", "path", "files", "size"],
+                            "additionalProperties": false
+                        },
+                        "description": "The folders directly inside it, by name. A folder exists while it holds a file; at most 1000 are listed."
+                    }
+                },
+                "required": ["folder", "folders"],
                 "additionalProperties": false
             },
             "TrashQuery": {
