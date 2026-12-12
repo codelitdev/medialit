@@ -16,6 +16,7 @@ import {
     Search,
     Settings2,
     TerminalSquare,
+    Trash2,
     UserRound,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -87,13 +88,15 @@ export default function DashboardShell({
         apps[0];
     const section = pathname.includes("/connect")
         ? "Connect"
-        : pathname.includes("/settings")
-          ? "App settings"
-          : pathname.startsWith("/account")
-            ? "Account settings"
-            : pathname.startsWith("/app/")
-              ? "Files"
-              : "All apps";
+        : pathname.endsWith("/trash") || pathname.includes("/trash?")
+          ? "Trash"
+          : pathname.includes("/settings")
+            ? "App settings"
+            : pathname.startsWith("/account")
+              ? "Account settings"
+              : pathname.startsWith("/app/")
+                ? "Files"
+                : "All apps";
 
     const filteredApps = useMemo(() => {
         const query = appSearch.trim().toLowerCase();
@@ -107,6 +110,12 @@ export default function DashboardShell({
             href: activeApp ? `/app/${activeApp.appId}/files` : "/",
             icon: FolderOpen,
             active: pathname.startsWith("/app/") && section === "Files",
+        },
+        {
+            label: "Trash",
+            href: activeApp ? `/app/${activeApp.appId}/trash` : "/",
+            icon: Trash2,
+            active: section === "Trash",
         },
         {
             label: "Connect",

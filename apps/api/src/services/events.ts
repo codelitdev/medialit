@@ -28,6 +28,8 @@ export type ProductEvent =
     | "media.updated"
     | "media.processing.settled"
     | "media.deleted"
+    | "media.trashed"
+    | "media.restored"
     | "webhook.delivered"
     | "webhook.delivery_failed"
     | "webhook.endpoint_changed"

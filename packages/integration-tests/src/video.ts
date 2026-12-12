@@ -527,9 +527,19 @@ export async function runVideoIntegrationTests(
                 undefined,
                 "DELETE",
             ).catch((error) => ({ status: 0, body: String(error) }));
-            if (deleted.status !== 200) {
+            // A delete moves a sealed file to the trash (issue #320), so
+            // it is deleted from there too. 404: an upload never sealed.
+            const purged =
+                deleted.status === 200
+                    ? await call(
+                          `media/trash/delete/${encodeURIComponent(mediaId)}`,
+                          undefined,
+                          "DELETE",
+                      ).catch((error) => ({ status: 0, body: String(error) }))
+                    : deleted;
+            if (purged.status !== 200 && purged.status !== 404) {
                 log(
-                    `CLEANUP FAILED for ${mediaId}: ${JSON.stringify(deleted.body)}`,
+                    `CLEANUP FAILED for ${mediaId}: ${JSON.stringify(purged.body)}`,
                 );
                 failure ??= new Error(`Could not delete ${mediaId}`);
             }

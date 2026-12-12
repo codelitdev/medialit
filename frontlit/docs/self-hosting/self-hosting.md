@@ -475,7 +475,9 @@ docker compose exec medialit-worker bun apps/api/scripts/jobs.ts stats
 
 Without `--yes`, `retry` and `cancel` with filters only print how many jobs they would change, and `purge-deleted-apps` only lists the deleted apps that still have files, with how many and how much storage.
 
-Deleting an app queues an `app.purge` job, which deletes all of the app's files. Apps deleted on versions before 0.10 kept their files: run `jobs purge-deleted-apps` once after upgrading to remove them. Like deleting a single file, purging an app does not invalidate the CDN, so a CDN can keep serving its cached copies of the deleted files until they expire.
+Deleting a file moves it to the [trash](/docs/concepts#trash). The hourly `media.trash_purge` job deletes files that have been there longer than `MEDIA_TRASH_RETENTION_DAYS` (30 by default), and `media.trash_files` finishes moving a trashed or restored file's public files if the request that started it failed. Files in the trash count toward storage, so set the retention lower if storage is tight.
+
+Deleting an app queues an `app.purge` job, which deletes all of the app's files, including those in its trash. Apps deleted on versions before 0.10 kept their files: run `jobs purge-deleted-apps` once after upgrading to remove them. Like deleting a single file, purging an app does not invalidate the CDN, so a CDN can keep serving its cached copies of the deleted files until they expire.
 
 ### Check the queue with SQL
 
@@ -504,6 +506,7 @@ MAX_UPLOAD_SIZE_NOT_SUBSCRIBED=52428800      # 50 MB
 MAX_STORAGE_ALLOWED_SUBSCRIBED=107374182400  # 100 GB
 MAX_STORAGE_ALLOWED_NOT_SUBSCRIBED=1073741824 # 1 GB
 TEMP_MEDIA_EXPIRATION_HOURS=24               # unsealed uploads are deleted after this
+MEDIA_TRASH_RETENTION_DAYS=30                # deleted files are kept in the trash this long
 ```
 
 ### Tune upload streaming

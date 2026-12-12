@@ -137,14 +137,18 @@ test("an API key sent as x-medialit-apikey lists and calls tools", async () => {
     assert.deepEqual(tools.map((tool) => tool.name).sort(), [
         "create_upload_signature",
         "create_webhook",
+        "delete_from_trash",
         "delete_media",
         "delete_webhook",
+        "empty_trash",
         "get_media",
         "get_media_count",
         "get_media_settings",
         "get_total_storage",
         "list_media",
+        "list_trash",
         "list_webhooks",
+        "restore_media",
         "seal_media",
         "test_webhook",
         "update_media",
@@ -156,6 +160,11 @@ test("an API key sent as x-medialit-apikey lists and calls tools", async () => {
     const deleteMedia = tools.find((tool) => tool.name === "delete_media")!;
     assert.equal(deleteMedia.annotations?.destructiveHint, true);
     assert.ok(deleteMedia.inputSchema.properties?.confirm);
+    for (const name of ["delete_from_trash", "empty_trash"]) {
+        const tool = tools.find((t) => t.name === name)!;
+        assert.equal(tool.annotations?.destructiveHint, true, name);
+        assert.ok(tool.inputSchema.properties?.confirm, name);
+    }
 
     const whoami = await mcp.callTool({ name: "whoami", arguments: {} });
     assert.equal(whoami.isError, undefined);
@@ -216,7 +225,7 @@ test("2025-era clients initialize without a session", async () => {
         "mcp-protocol-version": "2025-11-25",
     });
     assert.equal(tools.status, 200);
-    assert.equal((await tools.json()).result.tools.length, 17);
+    assert.equal((await tools.json()).result.tools.length, 21);
 });
 
 test("a request without credentials gets the OAuth challenge", async () => {

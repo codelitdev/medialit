@@ -28,17 +28,21 @@ In CI, skip logging in and set `MEDIALIT_API_KEY` (and `MEDIALIT_ENDPOINT` if yo
 
 ## Commands
 
-| Command                    | What it does                                       |
-| -------------------------- | -------------------------------------------------- |
-| `medialit upload <files…>` | Uploads and seals files, then prints their URLs    |
-| `medialit ls`              | Lists sealed files, newest first                   |
-| `medialit get <id>`        | Prints a file's URL, a fresh one for private files |
-| `medialit seal <id>`       | Keeps a temporary upload                           |
-| `medialit rm <id>`         | Deletes a file                                     |
-| `medialit settings`        | Shows the app's media settings                     |
-| `medialit settings set`    | Changes the app's media settings                   |
-| `medialit whoami`          | Shows the server, account, app and storage used    |
-| `medialit logout`          | Logs out of the server                             |
+| Command                       | What it does                                       |
+| ----------------------------- | -------------------------------------------------- |
+| `medialit upload <files…>`    | Uploads and seals files, then prints their URLs    |
+| `medialit ls`                 | Lists sealed files, newest first                   |
+| `medialit get <id>`           | Prints a file's URL, a fresh one for private files |
+| `medialit seal <id>`          | Keeps a temporary upload                           |
+| `medialit rm <id>`            | Moves a file to the trash for 30 days              |
+| `medialit trash`              | Lists deleted files                                |
+| `medialit trash restore <id>` | Brings a file back with the same ID and URL        |
+| `medialit trash rm <id>`      | Permanently deletes a file in the trash            |
+| `medialit trash empty --yes`  | Permanently deletes everything in the trash        |
+| `medialit settings`           | Shows the app's media settings                     |
+| `medialit settings set`       | Changes the app's media settings                   |
+| `medialit whoami`             | Shows the server, account, app and storage used    |
+| `medialit logout`             | Logs out of the server                             |
 
 Uploads are private unless you pass `--public`. Add `--caption <text>` or `--group <name>` to label them, or `--temp` to leave them unsealed so MediaLit deletes them after 24 hours. `--video-streaming <off|hls|mp4>` and `--captions <on|off>` on `upload` or `seal` override the app's settings for those files only. Large files are uploaded in chunks and retried if the connection drops.
 

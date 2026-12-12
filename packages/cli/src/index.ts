@@ -13,7 +13,11 @@ Commands:
   get <id>                Print a file's URL (a fresh one for private files)
   seal <id>               Keep a temporary upload
   update <id>             Move, rename or re-caption a file; its URL stays
-  rm <id>                 Delete a file
+  rm <id>                 Move a file to the trash
+  trash                   List deleted files; they are kept 30 days
+  trash restore <id>      Bring a file back from the trash
+  trash rm <id>           Permanently delete a file in the trash
+  trash empty --yes       Permanently delete everything in the trash
   webhooks ls             List webhook endpoints
   webhooks create <url>   Add an endpoint and print its signing secret
   webhooks update <id>    Change an endpoint (--url, --events, --enable, --disable)
@@ -49,7 +53,8 @@ Options:
                         still at version n (its "version" in --json
                         output). Fails if someone changed it since
   --name <name>         update: the file's new name, same extension
-  --page <n>, --limit <n>   ls: page through files
+  --page <n>, --limit <n>   ls, trash: page through files
+  --yes                 trash empty: confirm permanently deleting
   --no-browser          login: print the URL instead of opening it
   --url <url>           webhooks update: new receiving URL
   --events <list>       webhooks create/update: comma-separated events,
@@ -119,6 +124,8 @@ async function main(argv: string[]): Promise<void> {
         case "rm":
         case "delete":
             return commands.remove(args, flags);
+        case "trash":
+            return commands.trash(args, flags);
         case "webhooks":
             return commands.webhooks(args, flags);
         case "settings":

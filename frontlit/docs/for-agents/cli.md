@@ -105,10 +105,16 @@ medialit get <id>              # prints the URL, a fresh one for private files
 medialit seal <id>
 medialit update <id> --path /photos/2027/beach.jpg   # move and rename
 medialit update <id> --caption "At the beach"
-medialit rm <id>
+medialit rm <id>               # moves the file to the trash
+medialit trash                 # deleted files, kept for 30 days
+medialit trash restore <id>    # same ID and URL as before
+medialit trash rm <id>         # permanently delete
+medialit trash empty --yes     # permanently delete everything in the trash
 medialit whoami                # server, account, app and storage used
 medialit logout
 ```
+
+`medialit rm` moves a file to the [trash](/docs/concepts#trash): it disappears and its URL stops working, but `medialit trash restore <id>` brings it back for 30 days. `medialit trash rm` and `medialit trash empty --yes` permanently delete and free the storage.
 
 `medialit update` moves, renames or re-captions a file without changing its ID or URL: `--path` sets its folder and name, `--dir` or `--group` its folder or group, `--name` its name (same extension), and `--caption` its caption (`--caption ""` clears it).
 

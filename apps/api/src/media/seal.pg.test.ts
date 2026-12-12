@@ -361,8 +361,9 @@ describe("seal", { skip }, () => {
         assert.equal((await row(media.mediaId))?.processingStatus, "pending");
     });
 
-    test("upload, seal and delete each send one event with only allowlisted properties", async () => {
+    test("upload, seal, delete, restore and delete from the trash each send one event with only allowlisted properties", async () => {
         const events = await import("../services/events.js");
+        const { restoreMedia, deleteTrashedMedia } = await import("./trash.js");
         const sent: Array<{
             event: string;
             subjectId?: unknown;
@@ -383,11 +384,29 @@ describe("seal", { skip }, () => {
                 appId,
                 mediaId: media.mediaId,
             });
+            await restoreMedia({ userId, appId, mediaId: media.mediaId });
+            await mediaService.deleteMedia({
+                userId,
+                appId,
+                mediaId: media.mediaId,
+            });
+            await deleteTrashedMedia({
+                userId,
+                appId,
+                mediaId: media.mediaId,
+            });
             await events.flushEventsForTests();
 
             assert.deepEqual(
                 sent.map((e) => e.event),
-                ["media.uploaded", "media.sealed", "media.deleted"],
+                [
+                    "media.uploaded",
+                    "media.sealed",
+                    "media.trashed",
+                    "media.restored",
+                    "media.trashed",
+                    "media.deleted",
+                ],
             );
             const app = await db.getAppById(appId);
             for (const event of sent) {
@@ -412,6 +431,7 @@ describe("seal", { skip }, () => {
             assert.equal(sent[1].properties?.access, "public");
             assert.equal(typeof sent[1].properties?.duration_ms, "number");
             assert.equal(sent[2].properties?.temp, false);
+            assert.equal(sent[5].properties?.from_trash, true);
         } finally {
             restore();
         }

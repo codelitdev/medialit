@@ -76,6 +76,8 @@ export async function purgeApp(
                 userId: app.userId,
                 appId: app.id,
                 mediaIds: uploaded.map((media) => media.mediaId),
+                // Trashed media too, and nothing goes to the trash.
+                permanent: true,
             });
             deleted += result.deleted;
             failed += result.failed;

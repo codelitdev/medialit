@@ -110,7 +110,7 @@ Since Claude Desktop communicates via standard input/output (stdio), you must us
 
 The MediaLit MCP server exposes the following tools to connected agents.
 
-`seal_media` and `delete_media` can't be undone, so they only run with `confirm: true`. Agents should check with you first, then pass it.
+`seal_media`, `delete_media`, `delete_from_trash` and `empty_trash` only run with `confirm: true`. Agents should check with you first, then pass it. `delete_media` moves a file to the [trash](/docs/concepts#trash), so `restore_media` can undo it for 30 days; sealing and deleting from the trash can't be undone.
 
 ### Media Management
 
@@ -172,13 +172,41 @@ Moves, renames or re-captions a sealed file. Its `mediaId`, URLs, content and ac
 
 #### `delete_media`
 
-Permanently deletes a media file and all generated derivatives (thumbnails, WebP conversions) from storage.
+Moves a sealed file to the [trash](/docs/concepts#trash). It disappears from the app and its public URL stops serving, but `restore_media` brings it back for 30 days. A temporary upload is permanently deleted.
 
 - **Inputs:**
     - `mediaId` _(string, required)_: The unique ID of the media item to delete.
     - `confirm` _(boolean, required to run)_: `true` once you have confirmed the deletion.
     - `ifVersion` _(number, optional)_: Delete the file only if it is still at this `version`; otherwise returns a `conflict` with reason `version_mismatch`.
-- **Output:** `{ deleted: true, mediaId: string }`
+- **Output:** `{ message: "success" }`
+
+#### `list_trash`
+
+Lists the app's trash, most recently deleted first.
+
+- **Inputs:** `page` and `limit` _(numbers, optional; up to 100 per page)_.
+- **Output:** `{ items, total, size }`: each item as in `list_media`, plus `trashedAt` and `deleteAt` (when it is permanently deleted); `total` files and `size` bytes, which count toward storage.
+
+#### `restore_media`
+
+Brings a file back from the trash with the same `mediaId`, URLs, group and name. Its `version` goes up by one.
+
+- **Inputs:** `mediaId` _(string, required)_.
+- **Output:** The restored media document. A file not in the trash returns `not_found`; a file whose unique path another file holds now returns a `conflict` with reason `path_taken` and `existingMediaId`.
+
+#### `delete_from_trash`
+
+Permanently deletes one file in the trash and frees its storage.
+
+- **Inputs:** `mediaId` _(string, required)_, `confirm` _(boolean, required to run)_.
+- **Output:** `{ message: "success" }`, or `not_found` when the trash has no such file.
+
+#### `empty_trash`
+
+Permanently deletes everything in the app's trash.
+
+- **Inputs:** `confirm` _(boolean, required to run)_.
+- **Output:** `{ deleted, failed }`
 
 ---
 

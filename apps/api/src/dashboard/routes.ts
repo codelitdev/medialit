@@ -42,6 +42,16 @@ import mediaService from "../media/service";
 import { sealErrorStatus } from "../media/handlers";
 import { mediaKind, parseMediaKind } from "../media/kind";
 import { mediaPreview } from "../media/preview";
+import { PathTakenError } from "../media/media-path";
+import { pathTakenBody } from "../media/preconditions";
+import { MediaBusyError } from "../media/replace";
+import {
+    deleteTrashedMedia,
+    emptyTrash,
+    listTrash,
+    restoreMedia,
+    TrashedMediaNotFoundError,
+} from "../media/trash";
 import { getMediaCount } from "../media/queries";
 import { validatePresigningOptions } from "../signature/handlers";
 import { generateSignature } from "../signature/service";
@@ -533,12 +543,105 @@ export function createDashboardRouter(auth: MedialitAuth) {
     router.delete("/api/apps/:appId/media/:mediaId", async (req, res) => {
         const owned = await ownedApp(req, res);
         if (!owned) return;
-        await mediaService.deleteMedia({
+        try {
+            await mediaService.deleteMedia({
+                userId: owned.user.id,
+                appId: owned.app.id,
+                mediaId: String(req.params.mediaId),
+            });
+        } catch (err) {
+            if (err instanceof MediaBusyError) {
+                res.status(409).json({ error: err.message });
+                return;
+            }
+            throw err;
+        }
+        res.json({ message: "success" });
+    });
+
+    // The trash (issue #320).
+    router.get("/api/apps/:appId/trash", async (req, res) => {
+        const owned = await ownedApp(req, res);
+        if (!owned) return;
+        const page = queryInteger(req.query.page, 1);
+        if (page === null || page < 1) {
+            res.status(400).json({
+                error: "page must be a whole number from 1",
+            });
+            return;
+        }
+        const limit = queryInteger(req.query.limit, DEFAULT_PAGE_SIZE);
+        if (limit === null || limit < 1 || limit > MAX_PAGE_SIZE) {
+            res.status(400).json({
+                error: `limit must be a whole number from 1 to ${MAX_PAGE_SIZE}`,
+            });
+            return;
+        }
+        const result = await listTrash({
             userId: owned.user.id,
             appId: owned.app.id,
-            mediaId: String(req.params.mediaId),
+            page,
+            limit,
         });
+        res.json({ ...result, items: result.items.map(withKind) });
+    });
+
+    router.post("/api/apps/:appId/trash/:mediaId/restore", async (req, res) => {
+        const owned = await ownedApp(req, res);
+        if (!owned) return;
+        try {
+            await restoreMedia({
+                userId: owned.user.id,
+                appId: owned.app.id,
+                mediaId: String(req.params.mediaId),
+            });
+        } catch (err) {
+            if (err instanceof TrashedMediaNotFoundError) {
+                res.status(404).json({ error: err.message });
+                return;
+            }
+            if (err instanceof PathTakenError) {
+                res.status(409).json(await pathTakenBody(err, owned.app.id));
+                return;
+            }
+            if (err instanceof MediaBusyError) {
+                res.status(409).json({ error: err.message });
+                return;
+            }
+            throw err;
+        }
         res.json({ message: "success" });
+    });
+
+    router.delete("/api/apps/:appId/trash/:mediaId", async (req, res) => {
+        const owned = await ownedApp(req, res);
+        if (!owned) return;
+        try {
+            await deleteTrashedMedia({
+                userId: owned.user.id,
+                appId: owned.app.id,
+                mediaId: String(req.params.mediaId),
+            });
+        } catch (err) {
+            if (err instanceof TrashedMediaNotFoundError) {
+                res.status(404).json({ error: err.message });
+                return;
+            }
+            if (err instanceof MediaBusyError) {
+                res.status(409).json({ error: err.message });
+                return;
+            }
+            throw err;
+        }
+        res.json({ message: "success" });
+    });
+
+    router.delete("/api/apps/:appId/trash", async (req, res) => {
+        const owned = await ownedApp(req, res);
+        if (!owned) return;
+        res.json(
+            await emptyTrash({ userId: owned.user.id, appId: owned.app.id }),
+        );
     });
 
     router.post("/api/apps/:appId/media/delete", async (req, res) => {

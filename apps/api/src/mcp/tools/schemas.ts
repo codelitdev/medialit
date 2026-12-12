@@ -99,6 +99,26 @@ export const mediaListSchema = z.object({
     mediaItems: z.array(mediaListItemSchema),
 });
 
+export const trashSchema = z.object({
+    items: z.array(
+        mediaListItemSchema.extend({
+            trashedAt: z.string().describe("When it was deleted"),
+            deleteAt: z
+                .string()
+                .describe("When it will be permanently deleted"),
+        }),
+    ),
+    total: z.number().int().describe("How many files the trash holds"),
+    size: z
+        .number()
+        .describe("Bytes the trash takes; they count toward storage"),
+});
+
+export const emptyTrashSchema = z.object({
+    deleted: z.number().int(),
+    failed: z.number().int(),
+});
+
 export const storageSchema = z.object({
     storage: z.number(),
     maxStorage: z.number(),

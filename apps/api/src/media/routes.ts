@@ -10,6 +10,10 @@ import {
     getMediaCount,
     getMediaChanges,
     getTotalSpaceOccupied,
+    listTrash,
+    restoreTrashed,
+    deleteTrashed,
+    emptyTrash,
 } from "./handlers";
 import {
     authenticateUpload,
@@ -400,7 +404,7 @@ router.delete(
     /* 
         #swagger.tags = ['Media']
         #swagger.summary = 'Delete Media'
-        #swagger.description = 'Permanently delete a media file.'
+        #swagger.description = 'Move a sealed file to the trash. It disappears from lists, counts and Get Media Details at once, its path is free, and the changes feed reports a delete. Its public URL stops serving at once, though a CDN can keep serving a cached copy until it expires. It still counts toward storage until it is permanently deleted: restore it or delete it from the trash, or it is permanently deleted after 30 days. An upload that was never sealed is permanently deleted at once.'
         #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
         #swagger.parameters['if-match'] = {
             in: 'header',
@@ -444,6 +448,142 @@ router.delete(
     apikey,
     requireScope(DATA_WRITE_SCOPE),
     deleteMedia,
+);
+
+router.post(
+    "/trash",
+    /* 
+        #swagger.tags = ['Trash']
+        #swagger.summary = 'List Trash'
+        #swagger.description = 'The files in the app\'s trash, most recently deleted first, with how many there are and how many bytes they take. Each is permanently deleted at deleteAt.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.requestBody = {
+            required: false,
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/TrashQuery' }
+                }
+            }
+        }
+        #swagger.responses[200] = {
+            description: 'A page of the trash',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/TrashResponse' }
+                }
+            }
+        }
+        #swagger.responses[400] = { description: 'Bad Request' }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[500] = { description: 'Internal Server Error' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_READ_SCOPE),
+    listTrash,
+);
+router.post(
+    "/trash/restore/:mediaId",
+    /* 
+        #swagger.tags = ['Trash']
+        #swagger.summary = 'Restore Media'
+        #swagger.description = 'Bring a file back from the trash with the same mediaId, URLs, group and name. Its version goes up by one, and the changes feed reports it as an upsert.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.parameters['mediaId'] = {
+            in: 'path',
+            description: 'ID of the media file',
+            required: true,
+            schema: { type: 'string' }
+        }
+        #swagger.responses[200] = {
+            description: 'The restored file. The ETag header is its version.',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/Media' }
+                }
+            }
+        }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[404] = { description: 'The trash has no such file' }
+        #swagger.responses[409] = {
+            description: 'The file asked for a unique path, and another file is there now; existing names it. Or another change to the file is in progress.',
+            content: {
+                "application/json": {
+                    schema: { $ref: '#/components/schemas/PathTaken' }
+                }
+            }
+        }
+        #swagger.responses[500] = { description: 'Internal Server Error' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_WRITE_SCOPE),
+    restoreTrashed,
+);
+router.delete(
+    "/trash/delete/:mediaId",
+    /* 
+        #swagger.tags = ['Trash']
+        #swagger.summary = 'Delete From Trash'
+        #swagger.description = 'Permanently delete a file in the trash. This frees its storage and cannot be undone.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.parameters['mediaId'] = {
+            in: 'path',
+            description: 'ID of the media file',
+            required: true,
+            schema: { type: 'string' }
+        }
+        #swagger.responses[200] = {
+            description: 'Permanently deleted',
+            content: {
+                "application/json": {
+                    schema: {
+                        type: "object",
+                        properties: {
+                            message: { type: "string", example: "success" }
+                        }
+                    }
+                }
+            }
+        }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[404] = { description: 'The trash has no such file' }
+        #swagger.responses[409] = { description: 'Another change to the file is in progress' }
+        #swagger.responses[500] = { description: 'Internal Server Error' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_WRITE_SCOPE),
+    deleteTrashed,
+);
+router.delete(
+    "/trash",
+    /* 
+        #swagger.tags = ['Trash']
+        #swagger.summary = 'Empty Trash'
+        #swagger.description = 'Permanently delete every file in the app\'s trash. This frees their storage and cannot be undone.'
+        #swagger.security = [{ "bearerAuth": [] }, { "apiKeyAuth": [] }]
+        #swagger.responses[200] = {
+            description: 'How many files were deleted, and how many could not be',
+            content: {
+                "application/json": {
+                    schema: {
+                        type: "object",
+                        properties: {
+                            deleted: { type: "integer", example: 12 },
+                            failed: { type: "integer", example: 0 }
+                        }
+                    }
+                }
+            }
+        }
+        #swagger.responses[401] = { description: 'Unauthorized' }
+        #swagger.responses[500] = { description: 'Internal Server Error' }
+    */
+    authenticatedApiLimiter,
+    apikey,
+    requireScope(DATA_WRITE_SCOPE),
+    emptyTrash,
 );
 
 export default router;

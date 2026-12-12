@@ -21,12 +21,21 @@ import {
 import { pathTakenBody } from "../../media/preconditions";
 import { MediaNotFoundError, updateMedia } from "../../media/update";
 import {
+    emptyTrashSchema,
     mediaListSchema,
     ifVersionSchema,
     mediaSchema,
     storageSchema,
     successMessageSchema,
+    trashSchema,
 } from "./schemas";
+import {
+    deleteTrashedMedia,
+    emptyTrash,
+    listTrash,
+    restoreMedia,
+    TrashedMediaNotFoundError,
+} from "../../media/trash";
 
 export const mediaTools = (): MedialitMcpTool[] => [
     medialitTool({
@@ -142,7 +151,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
         title: "Delete media",
         risk: "destructive",
         description:
-            "Permanently deletes a media item. This action cannot be undone.",
+            "Moves a media item to the trash. It disappears from the app at once and its public URL stops serving, but restore_media brings it back with the same mediaId and URLs for 30 days. After that it is permanently deleted.",
         inputSchema: z.object({
             mediaId: z.string().describe("ID of the media item to delete"),
             ifVersion: ifVersionSchema,
@@ -171,6 +180,136 @@ export const mediaTools = (): MedialitMcpTool[] => [
             }
             return { message: SUCCESS };
         },
+    }),
+
+    medialitTool({
+        name: "list_trash",
+        title: "List trash",
+        risk: "read",
+        description:
+            "Returns a page of the app's trash: deleted media, most recently deleted first, with when each will be permanently deleted, and how many files and bytes the trash holds.",
+        inputSchema: z.object({
+            page: z
+                .number()
+                .int()
+                .min(1)
+                .optional()
+                .describe("Page number (default: 1)"),
+            limit: z
+                .number()
+                .int()
+                .min(1)
+                .max(100)
+                .optional()
+                .describe("Items per page (default: 10)"),
+        }),
+        outputSchema: trashSchema,
+        annotations: { idempotentHint: true },
+        async handler({ context, args }) {
+            const trash = await listTrash({
+                userId: context.userId,
+                appId: context.appId,
+                page: args.page,
+                limit: args.limit,
+            });
+            return {
+                ...trash,
+                items: trash.items.map((item) => ({
+                    ...item,
+                    trashedAt: item.trashedAt.toISOString(),
+                    deleteAt: item.deleteAt.toISOString(),
+                })),
+            };
+        },
+    }),
+
+    medialitTool({
+        name: "restore_media",
+        title: "Restore media",
+        risk: "write",
+        description:
+            "Brings a media item back from the trash with the same mediaId, URLs, group and name. Fails with conflict when it has a unique path and another file is there now.",
+        inputSchema: z.object({
+            mediaId: z.string().describe("ID of the media item to restore"),
+        }),
+        outputSchema: mediaSchema,
+        annotations: { idempotentHint: false },
+        async handler({ context, args }) {
+            try {
+                await restoreMedia({
+                    userId: context.userId,
+                    appId: context.appId,
+                    mediaId: args.mediaId,
+                });
+            } catch (error) {
+                if (error instanceof TrashedMediaNotFoundError) {
+                    return notFound();
+                }
+                if (error instanceof PathTakenError) {
+                    return await pathTaken(error, context.appId);
+                }
+                if (error instanceof MediaBusyError) {
+                    return toolError("conflict", {
+                        reason: "media_busy",
+                        message: error.message,
+                    });
+                }
+                throw error;
+            }
+            const media = await mediaService.getMediaDetails({
+                userId: context.userId,
+                appId: context.appId,
+                mediaId: args.mediaId,
+            });
+            return media ?? notFound();
+        },
+    }),
+
+    medialitTool({
+        name: "delete_from_trash",
+        title: "Delete from trash",
+        risk: "destructive",
+        description:
+            "Permanently deletes a media item in the trash, freeing its storage. This can't be undone.",
+        inputSchema: z.object({
+            mediaId: z.string().describe("ID of the media item in the trash"),
+        }),
+        outputSchema: successMessageSchema,
+        annotations: { openWorldHint: true },
+        async handler({ context, args }) {
+            try {
+                await deleteTrashedMedia({
+                    userId: context.userId,
+                    appId: context.appId,
+                    mediaId: args.mediaId,
+                });
+            } catch (error) {
+                if (error instanceof TrashedMediaNotFoundError) {
+                    return notFound();
+                }
+                if (error instanceof MediaBusyError) {
+                    return toolError("conflict", {
+                        reason: "media_busy",
+                        message: error.message,
+                    });
+                }
+                throw error;
+            }
+            return { message: SUCCESS };
+        },
+    }),
+
+    medialitTool({
+        name: "empty_trash",
+        title: "Empty trash",
+        risk: "destructive",
+        description:
+            "Permanently deletes everything in the app's trash, freeing its storage. This can't be undone.",
+        inputSchema: z.object({}),
+        outputSchema: emptyTrashSchema,
+        annotations: { openWorldHint: true },
+        handler: ({ context }) =>
+            emptyTrash({ userId: context.userId, appId: context.appId }),
     }),
 
     medialitTool({

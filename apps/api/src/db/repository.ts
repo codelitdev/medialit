@@ -134,6 +134,8 @@ export type MediaRecord = {
     replacesVersion?: number;
     /** Set once a replacement upload's content went to that media. */
     replacedAt?: Date;
+    /** When the media went to the trash (issue #320). */
+    trashedAt?: Date;
     /** Goes up by one on each change a client makes (issue #309). */
     version: number;
     createdAt: Date;
@@ -288,6 +290,7 @@ export function mapMedia(row: typeof media.$inferSelect): MediaRecord {
         replacesMediaId: row.replacesMediaId ?? undefined,
         replacesVersion: row.replacesVersion ?? undefined,
         replacedAt: row.replacedAt ?? undefined,
+        trashedAt: row.trashedAt ?? undefined,
         version: row.version,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
@@ -931,6 +934,7 @@ export async function findSealedMediaAtPath(
     const filters = [
         eq(media.appId, input.appId),
         eq(media.temp, false),
+        isNull(media.trashedAt),
         input.folder === "/"
             ? groupIsRoot
             : sql`lower(${media.group}) = lower(${input.folder})`,
@@ -1031,6 +1035,7 @@ export async function getMediaRecord(input: {
                 eq(media.appId, input.appId),
                 eq(media.mediaId, input.mediaId),
                 eq(media.uploaded, true),
+                isNull(media.trashedAt),
             ),
         )
         .limit(1);
@@ -1053,6 +1058,7 @@ export async function countMedia(input: {
         eq(media.userId, input.userId),
         eq(media.appId, input.appId),
         eq(media.temp, false),
+        isNull(media.trashedAt),
     ];
     if (input.access) filters.push(eq(media.accessControl, input.access));
     if (input.group && input.group.trim()) {
@@ -1097,6 +1103,7 @@ export async function listMedia(input: {
         eq(media.userId, input.userId),
         eq(media.appId, input.appId),
         eq(media.temp, false),
+        isNull(media.trashedAt),
     ];
     if (input.access) filters.push(eq(media.accessControl, input.access));
     if (input.group && input.group.trim()) {
@@ -1176,7 +1183,11 @@ export async function listAppMediaSummaries(
     appId?: string,
 ): Promise<AppMediaSummary[]> {
     const db = getDb();
-    const filters = [eq(media.userId, userId), eq(media.temp, false)];
+    const filters = [
+        eq(media.userId, userId),
+        eq(media.temp, false),
+        isNull(media.trashedAt),
+    ];
     if (appId) filters.push(eq(media.appId, appId));
     const countOf = (kind: MediaKind) =>
         sql<number>`count(*) filter (where ${mediaKindCondition(kind)})::int`;
@@ -1221,6 +1232,8 @@ export async function listMediaRecordsByIds(input: {
     userId: string;
     appId: string;
     mediaIds: string[];
+    /** Also media in the trash (issue #320). */
+    includeTrashed?: boolean;
 }): Promise<MediaRecord[]> {
     if (input.mediaIds.length === 0) return [];
     const db = getDb();
@@ -1233,6 +1246,7 @@ export async function listMediaRecordsByIds(input: {
                 eq(media.appId, input.appId),
                 inArray(media.mediaId, input.mediaIds),
                 eq(media.uploaded, true),
+                input.includeTrashed ? undefined : isNull(media.trashedAt),
             ),
         );
     return rows.map(mapMedia);

@@ -26,6 +26,7 @@ export const CLI_OPTIONS = {
     replace: { type: "string" },
     "if-version": { type: "string" },
     name: { type: "string" },
+    yes: { type: "boolean" },
     help: { type: "boolean", short: "h" },
     version: { type: "boolean", short: "v" },
 } as const;

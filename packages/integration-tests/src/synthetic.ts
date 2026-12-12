@@ -80,6 +80,28 @@ export async function runSyntheticCheck(
         return response.json();
     }
 
+    /** Deletes a file for good: a delete moves it to the trash (issue
+     * #320), so it goes from there too. A server without a trash answers
+     * 404 there. */
+    async function deleteForGood(mediaId: string): Promise<void> {
+        await request(`media/delete/${mediaId}`, { method: "DELETE" });
+        const response = await fetch(
+            new URL(`media/trash/delete/${mediaId}`, base),
+            {
+                method: "DELETE",
+                headers: { "x-medialit-apikey": apiKey! },
+                redirect: "error",
+                signal: AbortSignal.timeout(30_000),
+            },
+        );
+        await response.arrayBuffer().catch(() => undefined);
+        if (response.status !== 200 && response.status !== 404) {
+            throw new Error(
+                `DELETE /media/trash/delete: expected HTTP 200 or 404, got ${response.status}`,
+            );
+        }
+    }
+
     async function step(name: string, run: () => Promise<void>) {
         const started = Date.now();
         try {
@@ -159,7 +181,7 @@ export async function runSyntheticCheck(
         });
 
         await step("delete", async () => {
-            await request(`media/delete/${mediaId}`, { method: "DELETE" });
+            await deleteForGood(mediaId!);
             mediaId = undefined;
         });
     } catch {
@@ -168,9 +190,7 @@ export async function runSyntheticCheck(
         // Best effort: a run that can't clean up shouldn't hide the real
         // failure, and leftovers are swept on the next run.
         if (mediaId) {
-            await request(`media/delete/${mediaId}`, {
-                method: "DELETE",
-            }).catch(() =>
+            await deleteForGood(mediaId).catch(() =>
                 log(`CLEANUP could not delete ${mediaId}; the next run will`),
             );
         }
@@ -224,7 +244,7 @@ export async function runSyntheticCheck(
             );
             if (!(Date.now() - started > STALE_AFTER_MS)) continue;
             const id = String(item.mediaId);
-            await request(`media/delete/${id}`, { method: "DELETE" });
+            await deleteForGood(id);
             log(`CLEANUP deleted old synthetic-check file ${id}`);
         }
     }

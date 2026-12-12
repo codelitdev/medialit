@@ -18,6 +18,7 @@ import {
     createMediaRecord,
     findApiKeyByHash,
     getMediaRecord,
+    getTrashedMediaRecord,
     getSignature,
     listApps,
     setDb,
@@ -408,15 +409,12 @@ describe("dashboard routes: bulk delete", () => {
         }
     });
 
-    test("deletes what it finds and counts the rest as failed", async () => {
+    test("moves what it finds to the trash and counts the rest as failed", async () => {
         const removed: string[] = [];
         mock.method(
             mediaService,
             "removeStoredFiles",
             async (media: { mediaId: string }) => {
-                if (media.mediaId === "audio-mp3") {
-                    throw new Error("storage unavailable");
-                }
                 removed.push(media.mediaId);
             },
         );
@@ -429,7 +427,6 @@ describe("dashboard routes: bulk delete", () => {
                     mediaIds: [
                         "text-plain",
                         "text-plain", // duplicates count once
-                        "audio-mp3", // storage fails
                         "stranger-png", // another user's file
                         "no-such-media",
                     ],
@@ -437,14 +434,21 @@ describe("dashboard routes: bulk delete", () => {
             },
         );
         assert.equal(status, 200);
-        assert.deepEqual(body, { deleted: 1, failed: 3 });
-        // Removed twice: before the row is deleted, and once after it.
-        assert.deepEqual(removed, ["text-plain", "text-plain"]);
+        assert.deepEqual(body, { deleted: 1, failed: 2 });
+        // Sealed media goes to the trash (issue #320): nothing is removed.
+        assert.deepEqual(removed, []);
 
         const lookup = (userId: string, appId: string, mediaId: string) =>
             getMediaRecord({ userId, appId, mediaId });
         assert.equal(await lookup(owner.id, ownerApp.id, "text-plain"), null);
-        assert.notEqual(await lookup(owner.id, ownerApp.id, "audio-mp3"), null);
+        assert.notEqual(
+            await getTrashedMediaRecord({
+                userId: owner.id,
+                appId: ownerApp.id,
+                mediaId: "text-plain",
+            }),
+            null,
+        );
         assert.notEqual(
             await lookup(stranger.id, strangerApp.id, "stranger-png"),
             null,

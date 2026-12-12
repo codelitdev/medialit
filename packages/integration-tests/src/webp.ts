@@ -93,6 +93,22 @@ export async function runWebpIntegrationTests(
         return response.json() as Promise<unknown>;
     }
 
+    async function purgeFromTrash(mediaId: string): Promise<void> {
+        const response = await fetch(
+            url(`media/trash/delete/${encodeURIComponent(mediaId)}`),
+            {
+                method: "DELETE",
+                headers: { "x-medialit-apikey": apiKey! },
+                redirect: "error",
+                signal: AbortSignal.timeout(60_000),
+            },
+        );
+        assert(
+            response.status === 200 || response.status === 404,
+            `delete from trash: HTTP ${response.status}`,
+        );
+    }
+
     async function download(fileUrl: unknown): Promise<Buffer> {
         assert(typeof fileUrl === "string" && fileUrl, "Missing file URL");
         const response = await fetch(fileUrl, {
@@ -271,6 +287,9 @@ export async function runWebpIntegrationTests(
                     undefined,
                     "DELETE",
                 );
+                // A delete moves a sealed file to the trash (issue #320),
+                // so it is deleted from there too. 404: never sealed.
+                await purgeFromTrash(mediaId);
             } catch (error) {
                 log(`CLEANUP FAILED for ${mediaId}: ${String(error)}`);
                 failure ??= error;

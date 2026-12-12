@@ -184,7 +184,7 @@ export async function derivativesResponse(
     return response;
 }
 
-async function derivativeUrl(
+export async function derivativeUrl(
     mediaId: string,
     bucket: DerivativeRecord["bucket"],
     key: string,
@@ -333,6 +333,16 @@ function reportFinished(
  * read its rows, so it doesn't count. The caller holds the media row lock,
  * so two callers can't both queue one.
  */
+/** Queues `media.publish` for a media restored from the trash (issue
+ * #320): what finished while it was trashed stayed private. */
+export async function queuePublishAfterRestore(
+    db: Executor,
+    mediaRowId: string,
+): Promise<void> {
+    const media = await lockMedia(db, mediaRowId);
+    if (media) await queuePublish(db, media);
+}
+
 async function queuePublish(db: Executor, media: LockedMedia): Promise<void> {
     if ((await unpublishedDerivatives(db, media)).length === 0) return;
     const queued = await db.execute(
@@ -671,21 +681,33 @@ export function derivativeJob(definition: {
     };
 }
 
+/** Each file of a derivative in the private bucket and the key its public
+ * copy gets. */
+async function publicCopies(
+    mediaId: string,
+    row: DerivativeRecord,
+): Promise<{ source: string; destination: string }[]> {
+    const sources = await derivativeObjects(mediaId, "private", row.key!);
+    const privateFolderKey = mediaFolder(mediaId, Constants.PathKey.PRIVATE);
+    const publicFolderKey = mediaFolder(mediaId, Constants.PathKey.PUBLIC);
+    // A file published under another name (the poster, as thumb.webp).
+    const renamed = row.key!.endsWith("/") ? null : publicKeyOf(row);
+    return sources.map((source) => ({
+        source,
+        destination: `${publicFolderKey}${renamed ?? source.slice(privateFolderKey.length)}`,
+    }));
+}
+
 /** Copies a derivative's files from the private to the public bucket. */
 async function copyToPublic(
     mediaId: string,
     row: DerivativeRecord,
 ): Promise<void> {
-    const sources = await derivativeObjects(mediaId, "private", row.key!);
-    const privateFolderKey = mediaFolder(mediaId, Constants.PathKey.PRIVATE);
-    // A file published under another name (the poster, as thumb.webp).
-    const renamed = row.key!.endsWith("/") ? null : publicKeyOf(row);
-    for (const source of sources) {
-        const relative = renamed ?? source.slice(privateFolderKey.length);
+    for (const { source, destination } of await publicCopies(mediaId, row)) {
         await copyObject({
             sourceKey: source,
             sourceBucket: cloudBucket,
-            destinationKey: `${mediaFolder(mediaId, Constants.PathKey.PUBLIC)}${relative}`,
+            destinationKey: destination,
             destinationBucket: cloudPublicBucket,
             ContentType: row.key!.endsWith("/")
                 ? undefined
@@ -728,8 +750,25 @@ export async function publishDerivatives(mediaRowId: string): Promise<{
     const flipped = await db.transaction(async (tx) => {
         const locked = await lockMedia(tx, mediaRowId);
         if (!locked) return null;
+        // Trashed meanwhile (issue #320): the copies must not stay public.
+        // The private copies stay, and a restore publishes them again.
+        if (locked.trashed) return "trashed" as const;
         return await markDerivativesPublic(tx, copied);
     });
+    if (flipped === "trashed") {
+        for (const row of copied) {
+            for (const { destination } of await publicCopies(
+                media.mediaId,
+                row,
+            )) {
+                await deleteObject({
+                    Key: destination,
+                    Bucket: cloudPublicBucket,
+                });
+            }
+        }
+        return { published: 0 };
+    }
     if (flipped === null) {
         // Deleted meanwhile: its delete may have run before these copies.
         await deleteFolder(

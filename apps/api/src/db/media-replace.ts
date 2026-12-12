@@ -53,6 +53,7 @@ export async function findReplaceTarget(input: {
                 eq(media.appId, input.appId),
                 eq(media.mediaId, input.mediaId),
                 eq(media.temp, false),
+                isNull(media.trashedAt),
                 eq(media.uploaded, true),
             ),
         )
@@ -114,6 +115,7 @@ export async function claimReplaceTarget(input: {
             and(
                 eq(media.id, input.targetRowId),
                 eq(media.temp, false),
+                isNull(media.trashedAt),
                 eq(media.uploaded, true),
                 or(
                     isNull(media.sealingUntil),
@@ -134,6 +136,7 @@ export async function claimReplaceTarget(input: {
             and(
                 eq(media.id, input.targetRowId),
                 eq(media.temp, false),
+                isNull(media.trashedAt),
                 eq(media.uploaded, true),
             ),
         )
@@ -217,6 +220,7 @@ export async function commitReplace(input: {
                     eq(media.userId, upload.userId),
                     eq(media.mediaId, upload.replacesMediaId),
                     eq(media.temp, false),
+                    isNull(media.trashedAt),
                     eq(media.uploaded, true),
                 ),
             )
@@ -352,6 +356,7 @@ export async function updateMediaDetails(input: {
                             eq(media.appId, input.appId),
                             eq(media.mediaId, input.mediaId),
                             eq(media.temp, false),
+                            isNull(media.trashedAt),
                             eq(media.uploaded, true),
                         ),
                     )

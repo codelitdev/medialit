@@ -184,6 +184,11 @@ export const media = pgTable(
          * meanwhile other changes to it are refused. */
         sealClaim: text("seal_claim"),
         sealingUntil: timestamp("sealing_until", { withTimezone: true }),
+        /** When a delete moved this sealed media to the trash (issue #320).
+         * Trashed media is left out of lists, counts, `get` and path
+         * lookups, frees its path, and is removed for good after
+         * `MEDIA_TRASH_RETENTION_DAYS`. Null: not in the trash. */
+        trashedAt: timestamp("trashed_at", { withTimezone: true }),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
         updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
     },
@@ -207,7 +212,7 @@ export const media = pgTable(
                 sql`lower(${table.group})`,
                 sql`lower(${table.originalFileName})`,
             )
-            .where(sql`${table.temp} = false`),
+            .where(sql`${table.temp} = false and ${table.trashedAt} is null`),
         // Pages through the changes feed in order.
         changes: index("media_app_change_seq_idx")
             .on(table.appId, table.changeSeq, table.mediaId)
@@ -220,7 +225,13 @@ export const media = pgTable(
                 sql`lower(${table.group})`,
                 sql`lower(${table.originalFileName})`,
             )
-            .where(sql`${table.uniquePath} = true and ${table.temp} = false`),
+            .where(
+                sql`${table.uniquePath} = true and ${table.temp} = false and ${table.trashedAt} is null`,
+            ),
+        // Lists an app's trash, and finds what has been in it too long.
+        trash: index("media_app_trashed_idx")
+            .on(table.appId, table.trashedAt)
+            .where(sql`${table.trashedAt} is not null`),
     }),
 );
 

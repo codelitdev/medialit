@@ -58,6 +58,10 @@ const EXPECTED_CLI_COMMANDS = [
     "seal",
     "settings",
     "settings set",
+    "trash",
+    "trash empty --yes",
+    "trash restore",
+    "trash rm",
     "update",
     "upload",
     "webhooks create",
@@ -168,6 +172,21 @@ export async function runCliIntegrationTests(
             );
         }
         return result;
+    }
+
+    /** Deletes a file for good: `rm` moves sealed files to the trash
+     * (issue #320), so `trash rm` deletes it from there. An upload never
+     * sealed is gone already. */
+    async function rmForGood(id: string, flags: string[] = []) {
+        const deleted = object(
+            await json(["rm", ...flags, "--", id]),
+            "rm result",
+        );
+        const purged = await medialit(["trash", "rm", "--", id]);
+        if (purged.code !== 0) {
+            assert.match(purged.stderr, /The trash has no media/);
+        }
+        return deleted;
     }
 
     /** Media IDs can start with "-", so commands pass them after "--". */
@@ -475,7 +494,7 @@ export async function runCliIntegrationTests(
         log("PASS ls filters (--public, --private, --group), paging and table");
 
         for (const id of [tempId, ...publicIds]) {
-            const deleted = object(await json(withId("rm", id)), "rm result");
+            const deleted = await rmForGood(id);
             assert.equal(deleted.deleted, true);
             assert.equal(deleted.mediaId, id);
             pending.delete(id);
@@ -543,7 +562,7 @@ export async function runCliIntegrationTests(
         assert.match(pathTable, new RegExp(`/${group}/Trips/Sea\\.png`));
         await checkTotals(png.length * 3, 3);
         for (const id of pathIds) {
-            await json(withId("rm", id));
+            await rmForGood(id);
             pending.delete(id);
         }
         await checkTotals(0, 0);
@@ -650,11 +669,59 @@ export async function runCliIntegrationTests(
             ["rm", "--if-version", "4", "--", replaceId],
             /changed: .* version 5/,
         );
-        await json(["rm", "--if-version", "5", "--", replaceId]);
+        await rmForGood(replaceId, ["--if-version", "5"]);
         pending.delete(replaceId);
         await checkTotals(0, 0);
         log(
             "PASS update moves, renames and re-captions a file; rm --if-version",
+        );
+
+        // The trash (issue #320).
+        const [trashed] = (await json([
+            "upload",
+            await writeImage(`${group}-trash.png`),
+            "--path",
+            `${group}/Trash/Bin.png`,
+        ])) as JsonObject[];
+        const trashId = text(trashed.mediaId, "mediaId");
+        pending.add(trashId);
+        await checkTotals(png.length, 1);
+        assert.match(
+            (await ok(withId("rm", trashId))).stdout,
+            /Moved .* to the trash/,
+        );
+        await fails(withId("get", trashId), /./);
+        await checkTotals(png.length, 0);
+        const bin = object(await json(["trash", "--limit", "100"]), "trash");
+        assert(Array.isArray(bin.items), "trash items");
+        assert.ok(
+            (bin.items as JsonObject[]).some(
+                (item) => item.mediaId === trashId,
+            ),
+            "the deleted file is in `trash`",
+        );
+        assert.match((await ok(["trash"])).stdout, new RegExp(trashId));
+        const restoredMedia = object(
+            await json(["trash", "restore", "--", trashId]),
+            "restored media",
+        );
+        assert.equal(restoredMedia.mediaId, trashId);
+        assert.equal(restoredMedia.version, 2);
+        assert.equal(restoredMedia.group, `/${group}/Trash`);
+        const restoredUrl = (await ok(withId("get", trashId))).stdout.trim();
+        assert.deepEqual(await download(restoredUrl), png);
+        await checkTotals(png.length, 1);
+        await json(withId("rm", trashId));
+        assert.match(
+            (await ok(["trash", "rm", "--", trashId])).stdout,
+            /Permanently deleted /,
+        );
+        pending.delete(trashId);
+        await fails(["trash", "restore", "--", trashId], /trash has no media/);
+        await fails(["trash", "empty"], /Pass --yes/);
+        await checkTotals(0, 0);
+        log(
+            "PASS rm moves a file to the trash; trash lists it, restore brings it back, trash rm deletes it for good",
         );
 
         await fails(["webhooks"], /Usage: medialit webhooks/);
@@ -757,7 +824,7 @@ export async function runCliIntegrationTests(
     } finally {
         for (const mediaId of pending) {
             try {
-                await ok(withId("rm", mediaId));
+                await rmForGood(mediaId);
                 pending.delete(mediaId);
                 log(`CLEANUP deleted ${mediaId}`);
             } catch (error) {
