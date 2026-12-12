@@ -10,7 +10,7 @@
         "build:ui": "bun scripts/build-ui.ts",
         "dev": "bun run build:sidecar && bun run build:ui && tauri dev",
         "build": "bun run build:sidecar && bun run build:ui && tauri build",
-        "test": "bun test ./__tests__",
+        "test": "bun --filter @medialit/uploader build && bun test ./__tests__",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
