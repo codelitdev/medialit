@@ -164,8 +164,6 @@ const ORDER: Record<Action["kind"], number> = {
  * unmounted or emptied by mistake than cleared on purpose. */
 const MASS_DELETE_MIN = 5;
 
-const PAGE_SIZE = 500;
-
 export type SyncEvents = {
     status: [SyncStatus];
     activity: [Activity];

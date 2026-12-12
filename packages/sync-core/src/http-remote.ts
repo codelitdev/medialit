@@ -74,7 +74,7 @@ export class HttpRemote implements Remote {
     private readonly fetch: typeof fetch;
 
     constructor(private readonly options: HttpRemoteOptions) {
-        this.endpoint = options.endpoint.replace(/\/+$/, "");
+        this.endpoint = trimSlashes(options.endpoint);
         this.fetch = options.fetch ?? fetch;
     }
 
@@ -287,6 +287,13 @@ export class HttpRemote implements Remote {
         }
         throw new RemoteError(reason, response.status, body.version);
     }
+}
+
+/** Drops trailing slashes without a regex that backtracks on many "/". */
+function trimSlashes(url: string): string {
+    let end = url.length;
+    while (end > 0 && url[end - 1] === "/") end--;
+    return url.slice(0, end);
 }
 
 function id(mediaId: string): string {
