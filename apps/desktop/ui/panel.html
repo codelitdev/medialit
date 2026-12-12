@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>MediaLit</title>
+        <link rel="stylesheet" href="style.css" />
+        <link rel="stylesheet" href="panel.css" />
+    </head>
+    <body class="panel">
+        <header class="panel-head">
+            <img src="logo-medialit.svg" alt="" class="logo" />
+            <div class="panel-title">
+                <strong>MediaLit</strong>
+                <span id="account" class="panel-account"></span>
+            </div>
+            <button
+                id="settings"
+                class="icon-button"
+                title="Settings"
+                aria-label="Settings"
+            ></button>
+        </header>
+        <p id="status" class="panel-status" role="status" aria-live="polite">
+            Starting…
+        </p>
+        <main id="list" class="panel-list"></main>
+        <footer id="actions" class="panel-actions"></footer>
+        <script type="module" src="panel.js"></script>
+    </body>
+</html>

@@ -1,8 +1,8 @@
 {
     "$schema": "../gen/schemas/desktop-schema.json",
     "identifier": "default",
-    "description": "The settings window: talk to the sidecar, pick a folder, start at login.",
-    "windows": ["main"],
+    "description": "The settings window and the tray panel: talk to the sidecar, pick a folder, start at login.",
+    "windows": ["main", "panel"],
     "permissions": [
         "core:default",
         "dialog:allow-open",
