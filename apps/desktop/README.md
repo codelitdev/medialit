@@ -9,10 +9,14 @@ Windows or the menu bar on macOS.
   sign-in (tokens in the OS keychain, through `@medialit/auth`), the settings
   and the sync engine (`@medialit/sync-core`). It talks to the shell with one
   JSON message per line on stdin and stdout; `sidecar/protocol.ts` lists them.
-- `src-tauri/` is the Tauri shell: the tray menu, the settings window, and
-  the parts that need the OS: opening URLs and folders, the recycle bin or
-  Trash, notifications and start at login. It starts the sidecar, restarts it
-  if it exits, and shows the state it reports.
+- `src-tauri/` is the Tauri shell: the tray icon and its panel, the settings
+  window, and the parts that need the OS: opening URLs and folders, the
+  recycle bin or Trash, notifications and start at login. It starts the
+  sidecar, restarts it if it exits, and shows the state it reports.
+- Clicking the tray (or menu bar) icon opens a small panel beside it with the
+  sync status, the files synced most recently and quick actions; right-click
+  for the menu. `src-tauri/src/panel.rs` places it and hides it when it loses
+  focus; `ui/panel.ts` draws it.
 - `ui/` is the settings window. It renders the sidecar's state and sends it
   commands; it keeps no state of its own.
 

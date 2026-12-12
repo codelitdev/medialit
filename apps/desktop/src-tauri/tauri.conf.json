@@ -17,6 +17,19 @@
                 "resizable": true,
                 "visible": false,
                 "center": true
+            },
+            {
+                "label": "panel",
+                "url": "panel.html",
+                "title": "MediaLit",
+                "width": 360,
+                "height": 520,
+                "resizable": false,
+                "decorations": false,
+                "alwaysOnTop": true,
+                "skipTaskbar": true,
+                "visible": false,
+                "shadow": true
             }
         ],
         "security": {

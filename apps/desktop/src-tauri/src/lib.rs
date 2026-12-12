@@ -4,6 +4,7 @@
 //! the tray, opening URLs and folders, the recycle bin or Trash,
 //! notifications, start at login and updates.
 
+mod panel;
 mod updates;
 
 use std::sync::Mutex;
@@ -80,6 +81,24 @@ async fn check_updates(app: AppHandle) -> Result<Value, String> {
 #[tauri::command]
 fn install_update_now(app: AppHandle) {
     install_update(&app);
+}
+
+#[tauri::command]
+fn show_settings_window(app: AppHandle) {
+    show_settings(&app);
+}
+
+#[tauri::command]
+fn hide_panel(app: AppHandle) {
+    panel::hide(&app);
+}
+
+/// Shows a file selected in its folder.
+#[tauri::command]
+fn reveal_file(app: AppHandle, path: String) -> Result<(), String> {
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -523,6 +542,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Sidecar::default())
         .manage(updates::Updates::default())
+        .manage(panel::Panel::default())
         .invoke_handler(tauri::generate_handler![
             sidecar_send,
             sidecar_state,
@@ -530,7 +550,10 @@ pub fn run() {
             open_url,
             update_info,
             check_updates,
-            install_update_now
+            install_update_now,
+            show_settings_window,
+            hide_panel,
+            reveal_file
         ])
         .setup(|app| {
             // A menu bar app on macOS: no Dock icon.
@@ -543,23 +566,31 @@ pub fn run() {
                 .icon(app.default_window_icon().cloned().expect("an app icon"))
                 .tooltip("MediaLit")
                 .menu(&menu)
-                // Windows opens the menu with a right click and the window
-                // with a left click; macOS opens the menu either way.
-                .show_menu_on_left_click(cfg!(target_os = "macos"))
+                // A left click opens the panel; a right click the menu.
+                .show_menu_on_left_click(false)
                 .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
+                        rect,
                         ..
                     } = event
                     {
-                        if !cfg!(target_os = "macos") {
-                            show_settings(tray.app_handle());
-                        }
+                        panel::toggle(tray.app_handle(), &rect);
                     }
                 })
                 .build(app)?;
+
+            // The panel goes away when the user clicks elsewhere.
+            if let Some(window) = app.get_webview_window(panel::PANEL_WINDOW) {
+                let app = handle.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::Focused(false) = event {
+                        panel::hide(&app);
+                    }
+                });
+            }
 
             // Closing the window hides it; the app keeps syncing in the tray.
             if let Some(window) = app.get_webview_window(SETTINGS_WINDOW) {
