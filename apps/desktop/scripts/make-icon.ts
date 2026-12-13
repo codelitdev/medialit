@@ -58,16 +58,32 @@ export function iconSvg(logo: string): string {
         .replace('viewBox="0 0 64 64"', 'viewBox="6 6 52 52"');
 }
 
+/** The mark's height in the menu bar, in points: Apple suggests about 16
+ * for a menu bar icon, which matches the system's own icons. */
+export const MENU_BAR_MARK = 16;
+/** The menu bar is 22 points high; the image fills it, around the mark. */
+const MENU_BAR_HEIGHT = 22;
+
 /**
  * The logo as a macOS template image: every colour black at the logo's own
- * opacity, since macOS reads only the alpha of a template image.
+ * opacity, since macOS reads only the alpha of a template image. The view
+ * box keeps the mark at MENU_BAR_MARK points in a MENU_BAR_HEIGHT image,
+ * centred, so it is the size of the icons beside it.
  */
 export function menuBarSvg(logo: string): string {
-    return iconSvg(logo).replace(
-        /rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)/g,
-        (_, _r, _g, _b, alpha) =>
-            alpha === undefined ? "rgb(0,0,0)" : `rgba(0,0,0,${alpha})`,
-    );
+    const mark = 52; // the trimmed view box iconSvg uses, 6 to 58
+    const side = (mark * MENU_BAR_HEIGHT) / MENU_BAR_MARK;
+    const origin = 32 - side / 2;
+    return iconSvg(logo)
+        .replace(
+            /rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)/g,
+            (_, _r, _g, _b, alpha) =>
+                alpha === undefined ? "rgb(0,0,0)" : `rgba(0,0,0,${alpha})`,
+        )
+        .replace(
+            'viewBox="6 6 52 52"',
+            `viewBox="${origin} ${origin} ${side} ${side}"`,
+        );
 }
 
 /** 22 points high at 2x, the size of a menu bar icon on a Retina screen. */

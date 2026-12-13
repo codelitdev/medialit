@@ -31,6 +31,8 @@ describe("app icon from the official logo", () => {
         expect(svg).toContain('stroke="rgb(0,0,0)"');
         expect(svg).toContain('fill="rgba(0,0,0,0.15)"');
         expect(svg).not.toMatch(/rgba?\((?!0,0,0)/);
+        // The mark spans 52 units, 16 of the image's 22 points, centred.
+        expect(svg).toContain('viewBox="-3.75 -3.75 71.5 71.5"');
         const paths = (s: string) => s.match(/<path[^>]*>/g);
         expect(paths(svg)).toEqual(paths(source));
     });
