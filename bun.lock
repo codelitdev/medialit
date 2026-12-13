@@ -23,7 +23,7 @@
     },
     "apps/api": {
       "name": "@medialit/api",
-      "version": "0.9.3",
+      "version": "0.11.0",
       "dependencies": {
         "@aws-sdk/client-cloudfront": "3.1146.0",
         "@aws-sdk/client-s3": "^3.1146.0",
@@ -80,8 +80,10 @@
     },
     "apps/desktop": {
       "name": "@medialit/desktop",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "dependencies": {
+        "@fontsource-variable/hanken-grotesk": "^5.3.1",
+        "@fontsource/spline-sans-mono": "^5.3.1",
         "@medialit/auth": "workspace:*",
         "@medialit/sync-core": "workspace:*",
         "@tauri-apps/api": "^2.0.0",
@@ -99,7 +101,7 @@
     },
     "apps/web": {
       "name": "@medialit/web",
-      "version": "0.5.0",
+      "version": "0.6.1",
       "dependencies": {
         "@codelitdev/design-system": "0.17.0",
         "@codelitdev/observability": "0.17.0",
@@ -148,17 +150,17 @@
     },
     "examples/express": {
       "name": "@example/express",
-      "version": "0.1.4",
+      "version": "0.1.6",
       "dependencies": {
         "cors": "^2.8.5",
         "express": "^4.21.2",
-        "medialit": "^0.6.0",
+        "medialit": "^0.8.0",
         "multer": "^1.4.5-lts.2",
       },
     },
     "examples/next-app-router": {
       "name": "@example/next-app-router",
-      "version": "0.1.9",
+      "version": "0.1.11",
       "dependencies": {
         "@medialit/react": "workspace:^",
         "lucide-react": "^0.487.0",
@@ -190,7 +192,7 @@
     },
     "packages/cli": {
       "name": "@medialit/cli",
-      "version": "0.5.0",
+      "version": "0.7.0",
       "bin": {
         "medialit": "dist/index.mjs",
       },
@@ -232,7 +234,7 @@
     },
     "packages/medialit": {
       "name": "medialit",
-      "version": "0.6.0",
+      "version": "0.8.0",
       "dependencies": {
         "mime-types": "^3.0.2",
       },
@@ -246,14 +248,14 @@
     },
     "packages/models": {
       "name": "@medialit/models",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "devDependencies": {
         "typescript": "^5.9.3",
       },
     },
     "packages/react": {
       "name": "@medialit/react",
-      "version": "0.4.0",
+      "version": "0.4.2",
       "dependencies": {
         "@medialit/uploader": "workspace:^",
         "hls.js": "1.6.19",
@@ -285,7 +287,7 @@
     },
     "packages/sync-core": {
       "name": "@medialit/sync-core",
-      "version": "0.1.0",
+      "version": "0.1.2",
       "dependencies": {
         "@medialit/uploader": "workspace:*",
       },
@@ -308,7 +310,7 @@
     },
     "packages/uploader": {
       "name": "@medialit/uploader",
-      "version": "0.3.0",
+      "version": "0.4.1",
       "dependencies": {
         "tus-js-client": "^4.3.1",
       },
@@ -704,6 +706,10 @@
     "@floating-ui/react-dom": ["@floating-ui/react-dom@2.1.2", "", { "dependencies": { "@floating-ui/dom": "1.6.13" }, "peerDependencies": { "react": ">=16.8.0", "react-dom": ">=16.8.0" } }, "sha512-06okr5cgPzMNBy+Ycse2A6udMi4bqwW/zgBF/rwjcNqWkyr82Mcg8b0vjX8OJpZFy/FKjJmw6wV7t44kK6kW7A=="],
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.9", "", {}, "sha512-MDWhGtE+eHw5JW7lq4qhc5yRLS11ERl1c7Z6Xd0a58DozHES6EnNNwUWbMiG4J9Cgj053Bhk8zvlhFYKVhULwg=="],
+
+    "@fontsource-variable/hanken-grotesk": ["@fontsource-variable/hanken-grotesk@5.3.1", "", {}, "sha512-ySeVPck2WO9F12RQchVM102SIfKWVR7mnP0cMBMO9XN2hKduqluDJkZ3mCVKRcWP9YaZj4ZZ9gKNitzGc9izFA=="],
+
+    "@fontsource/spline-sans-mono": ["@fontsource/spline-sans-mono@5.3.1", "", {}, "sha512-kGJcjGXhQKNucQFak0HWIxjFynoc6dRHb9TOzzSdRYdOXsH3/dWxGnLQHk+iobY1VL1g4gezux6tpyIOBn8g3w=="],
 
     "@hapi/hoek": ["@hapi/hoek@9.3.0", "", {}, "sha512-/c6rf4UJlmHlC9b5BaNvzAcFv7HZ2QHaV0D4/HNlBdvFnvQq8RI4kYdhyPCl7Xj+oWvTWQ8ujhqS53LIgAe6KQ=="],
 
