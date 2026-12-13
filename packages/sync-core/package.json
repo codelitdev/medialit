@@ -11,7 +11,7 @@
         ".": "./src/index.ts"
     },
     "scripts": {
-        "test": "bun test ./__tests__",
+        "test": "bun --filter @medialit/uploader build && bun test ./__tests__",
         "test:integration": "bun --filter @medialit/uploader build && bun test ./__integration__ --timeout 120000",
         "typecheck": "tsc --noEmit"
     },

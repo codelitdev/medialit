@@ -28,6 +28,10 @@ interface FakeServer {
     rejectCreate?: { status: number; body: string };
     /** Answer the next N PATCH requests with this status, storing nothing. */
     failPatches?: { status: number; times: number };
+    /** Never answer the next N PATCH requests, as a hung connection. */
+    hangPatches?: number;
+    /** Wait this long before answering each PATCH. */
+    patchDelayMs?: number;
     omitMedia?: boolean;
     close(): Promise<void>;
 }
@@ -72,6 +76,10 @@ async function startFakeMediaLit(): Promise<FakeServer> {
                 });
                 return res.end();
             }
+            if (state.hangPatches) {
+                state.hangPatches--;
+                return;
+            }
             if (state.failPatches && state.failPatches.times > 0) {
                 state.failPatches.times--;
                 res.writeHead(state.failPatches.status);
@@ -84,8 +92,10 @@ async function startFakeMediaLit(): Promise<FakeServer> {
             if (upload.offset === upload.length && !state.omitMedia) {
                 headers.media = JSON.stringify(media);
             }
-            res.writeHead(204, headers);
-            res.end();
+            setTimeout(() => {
+                res.writeHead(204, headers);
+                res.end();
+            }, state.patchDelayMs ?? 0);
         });
     });
     await new Promise<void>((resolve) => server.listen(0, resolve));
@@ -94,7 +104,10 @@ async function startFakeMediaLit(): Promise<FakeServer> {
     return Object.assign(state, {
         endpoint: `http://127.0.0.1:${port}`,
         close: () =>
-            new Promise<void>((resolve) => server.close(() => resolve())),
+            new Promise<void>((resolve) => {
+                server.closeAllConnections();
+                server.close(() => resolve());
+            }),
     });
 }
 
@@ -126,6 +139,8 @@ describe("uploadFile", () => {
         server.requests.length = 0;
         server.rejectCreate = undefined;
         server.omitMedia = false;
+        server.hangPatches = 0;
+        server.patchDelayMs = 0;
     });
 
     test("uploads with the signature and resolves the media", async () => {
@@ -210,6 +225,39 @@ describe("uploadFile", () => {
         assert.deepStrictEqual(result, media);
         const patches = server.requests.filter((r) => r.method === "PATCH");
         assert.strictEqual(patches.length, 2);
+    });
+
+    test("fails a stalled upload like a lost connection, instead of waiting forever", async () => {
+        server.hangPatches = 1;
+        const started = Date.now();
+        await assert.rejects(
+            uploadFile(Buffer.from("hello"), {
+                ...signature(),
+                fileName: "stuck.txt",
+                stallTimeoutMs: 200,
+            }),
+            (err: MediaLitUploadError) => {
+                assert.ok(err instanceof MediaLitUploadError);
+                assert.match(err.message, /stalled/);
+                // No status: callers treat it as a network error and retry.
+                assert.equal(err.status, undefined);
+                return true;
+            },
+        );
+        assert.ok(Date.now() - started < 2000);
+    });
+
+    test("a slow upload that keeps moving is not a stall", async () => {
+        server.patchDelayMs = 150;
+        const result = await uploadFile(Buffer.alloc(40, 1), {
+            ...signature(),
+            fileName: "slow.bin",
+            chunkSize: 10,
+            stallTimeoutMs: 400,
+        });
+        assert.equal(result.mediaId, media.mediaId);
+        const patches = server.requests.filter((r) => r.method === "PATCH");
+        assert.equal(patches.length, 4); // 600 ms in all, more than the timeout
     });
 
     test("does not retry a refused chunk (403)", async () => {

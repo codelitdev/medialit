@@ -8,6 +8,7 @@
  *   medialit-sync --data-dir <app data folder>
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import {
     accountEmail,
@@ -101,8 +102,13 @@ async function loadSettings(): Promise<Settings> {
         ignore: [],
         paused: false,
         firstSyncDone: false,
+        // Apps started from the Finder or at login on macOS have neither
+        // variable; the host name there ends in ".local".
         deviceName:
-            process.env.COMPUTERNAME || process.env.HOSTNAME || "This computer",
+            process.env.COMPUTERNAME ||
+            process.env.HOSTNAME ||
+            hostname().replace(/\.local$/, "") ||
+            "This computer",
     };
     try {
         return {
