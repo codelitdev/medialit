@@ -251,6 +251,11 @@ function route(): HTMLElement {
     );
 }
 
+/** The server's host name, for when the account's email isn't known. */
+function host(endpoint: string): string {
+    return new URL(endpoint).host;
+}
+
 // ---------- Rendering ----------
 
 function render(): void {
@@ -258,7 +263,9 @@ function render(): void {
     const { text, tone } = statusBadge(state);
     setBadge(badge, text, tone);
     accountLine.textContent = state.account
-        ? `${state.account.email ?? "Signed in"} · ${new URL(state.account.endpoint).host}`
+        ? state.account.email
+            ? `${state.account.email} · ${host(state.account.endpoint)}`
+            : `Signed in to ${host(state.account.endpoint)}`
         : "Folder sync for your MediaLit files";
 
     const busy = Boolean(state.busy);
@@ -326,7 +333,9 @@ function setupView(busy: boolean): HTMLElement[] {
             el(
                 "p",
                 { class: "setup-account" },
-                `Signed in as ${s.account.email ?? "you"}. `,
+                s.account.email
+                    ? `Signed in as ${s.account.email}. `
+                    : `Signed in to ${host(s.account.endpoint)}. `,
                 el("button", {
                     type: "button",
                     class: "text-button",
@@ -885,7 +894,7 @@ function updatesCard(): HTMLElement | null {
 
 function accountCard(): HTMLElement {
     const account = state!.account!;
-    const name = account.email ?? "Signed in";
+    const name = account.email ?? host(account.endpoint);
     return card(
         "Account",
         null,

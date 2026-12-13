@@ -2,6 +2,7 @@ export {
     authorize,
     CLI_CLIENT,
     discover,
+    fetchEmail,
     jwtClaim,
     refresh,
     register,
@@ -20,6 +21,7 @@ export {
     type ServerCredentials,
 } from "./store";
 export {
+    accountEmail,
     freshCredentials,
     normalizeEndpoint,
     signIn,

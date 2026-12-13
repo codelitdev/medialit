@@ -166,7 +166,10 @@ function render(): void {
     if (!state) return;
     const { text, tone } = statusBadge(state);
     setBadge(statusLine, text, tone);
-    account.textContent = state.account?.email ?? "";
+    account.textContent = state.account
+        ? (state.account.email ??
+          `Signed in to ${new URL(state.account.endpoint).host}`)
+        : "";
     renderList();
 
     const ready = Boolean(

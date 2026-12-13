@@ -10,6 +10,7 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+    accountEmail,
     freshCredentials,
     keychainStore,
     normalizeEndpoint,
@@ -139,6 +140,16 @@ async function loadAccount(): Promise<void> {
                   dashboardUrl: dashboardFor(endpoint),
               }
             : null;
+    if (account && !account.email) void fillEmail(account);
+}
+
+/** Some sign-ins don't carry the email: ask the server, for display only. */
+async function fillEmail(target: Account): Promise<void> {
+    const email = await accountEmail(store, target.endpoint);
+    if (email && account === target) {
+        account = { ...target, email };
+        publish();
+    }
 }
 
 /** The web app for an API: api.example.com → app.example.com. */
