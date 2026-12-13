@@ -3,9 +3,14 @@ name: Desktop release
 # Builds the desktop app's installers on a `desktop-v*` tag, publishes them
 # as a GitHub release, and points the app's updater at them.
 #
-# The `desktop-latest` release also holds the newest installer under a name
-# that never changes, so download links stay valid across releases:
+# The `desktop-latest` release also holds the newest installers under names
+# that never change, so download links stay valid across releases:
 # https://github.com/<repo>/releases/download/desktop-latest/MediaLit-Setup.exe
+# https://github.com/<repo>/releases/download/desktop-latest/MediaLit.dmg
+#
+# The macOS app is one universal build (Apple silicon and Intel), ad-hoc
+# signed. It is not notarized yet: there is no Developer ID (see #336), so
+# the first time it is opened macOS asks to allow it in System Settings.
 #
 # To release: bump the version in apps/desktop/package.json,
 # src-tauri/tauri.conf.json and src-tauri/Cargo.toml, merge, then push a tag
@@ -111,8 +116,71 @@ jobs:
                       apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
                   if-no-files-found: error
 
+    macos:
+        runs-on: macos-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri
+
+            - run: bun install --frozen-lockfile
+
+            - name: Check the tag matches the app's version
+              working-directory: apps/desktop
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: bun scripts/release.ts check-version "$TAG"
+
+            - name: Test the sidecar and the window's helpers
+              run: bun --filter @medialit/desktop test
+
+            - name: Build the app and the disk image
+              working-directory: apps/desktop
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+              run: |
+                  bun scripts/build-sidecar.ts --target universal-apple-darwin
+                  bun run build:ui
+                  bun x tauri build --target universal-apple-darwin --bundles app,dmg
+
+            # Tauri names the update package MediaLit.app.tar.gz; give it the
+            # version and architecture, as the Windows installer has, so each
+            # release's files are distinct and the manifest can map it.
+            - name: Name the update package
+              working-directory: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  name="MediaLit_${TAG#desktop-v}_universal.app.tar.gz"
+                  mv macos/MediaLit.app.tar.gz "macos/$name"
+                  mv macos/MediaLit.app.tar.gz.sig "macos/$name.sig"
+                  lipo -archs macos/MediaLit.app/Contents/MacOS/medialit-desktop
+                  lipo -archs macos/MediaLit.app/Contents/MacOS/medialit-sync
+                  codesign --verify --deep --strict macos/MediaLit.app
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: macos
+                  path: |
+                      apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+                      apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+                      apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+                  if-no-files-found: error
+
     publish:
-        needs: [windows]
+        needs: [windows, macos]
         runs-on: ubuntu-latest
         permissions:
             contents: write
@@ -138,7 +206,7 @@ jobs:
               run: |
                   gh release create "$TAG" dist/* \
                       --title "MediaLit desktop ${TAG#desktop-v}" \
-                      --notes "Download and run \`MediaLit_${TAG#desktop-v}_x64-setup.exe\` to install MediaLit for Windows. Installed copies update themselves." \
+                      --notes "Windows: download and run \`MediaLit_${TAG#desktop-v}_x64-setup.exe\`. macOS (Apple silicon and Intel): open \`MediaLit_${TAG#desktop-v}_universal.dmg\` and drag MediaLit to Applications. It is not notarized yet, so the first time you open it, allow it under System Settings > Privacy & Security. Installed copies update themselves." \
                       --latest=false
 
             # Last, so installed apps and download links only learn of a
@@ -148,8 +216,9 @@ jobs:
                   if ! gh release view desktop-latest > /dev/null 2>&1; then
                       gh release create desktop-latest \
                           --title "MediaLit desktop: latest" \
-                          --notes "The newest MediaLit for Windows installer, MediaLit-Setup.exe, and the manifest installed copies check for updates." \
+                          --notes "The newest MediaLit installers, MediaLit-Setup.exe for Windows and MediaLit.dmg for macOS, and the manifest installed copies check for updates." \
                           --latest=false
                   fi
                   cp dist/*-setup.exe MediaLit-Setup.exe
-                  gh release upload desktop-latest MediaLit-Setup.exe latest.json --clobber
+                  cp dist/*_universal.dmg MediaLit.dmg
+                  gh release upload desktop-latest MediaLit-Setup.exe MediaLit.dmg latest.json --clobber

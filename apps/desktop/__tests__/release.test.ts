@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
     appVersions,
     manifest,
-    platformOf,
+    platformsOf,
     syncVersions,
     versionFromTag,
 } from "../scripts/release";
@@ -67,21 +67,25 @@ describe("desktop release helpers", () => {
     });
 
     test("maps installers to updater platforms", () => {
-        expect(platformOf("MediaLit_0.2.0_x64-setup.exe")).toBe(
+        expect(platformsOf("MediaLit_0.2.0_x64-setup.exe")).toEqual([
             "windows-x86_64",
-        );
-        expect(platformOf("MediaLit_aarch64.app.tar.gz")).toBe(
+        ]);
+        expect(platformsOf("MediaLit_aarch64.app.tar.gz")).toEqual([
             "darwin-aarch64",
-        );
-        expect(platformOf("MediaLit_0.2.0_x64-setup.exe.sig")).toBeNull();
-        expect(platformOf("MediaLit_0.2.0_aarch64.dmg")).toBeNull();
+        ]);
+        expect(platformsOf("MediaLit_0.2.0_universal.app.tar.gz")).toEqual([
+            "darwin-aarch64",
+            "darwin-x86_64",
+        ]);
+        expect(platformsOf("MediaLit_0.2.0_x64-setup.exe.sig")).toEqual([]);
+        expect(platformsOf("MediaLit_0.2.0_universal.dmg")).toEqual([]);
     });
 
     test("builds latest.json pointing at the tag's release", () => {
         const result = manifest(
             [
                 { name: "MediaLit_0.2.0_x64-setup.exe", signature: "c2ln\n" },
-                { name: "MediaLit_0.2.0_aarch64.dmg", signature: "x" },
+                { name: "MediaLit_0.2.0_universal.dmg", signature: "x" },
             ],
             "desktop-v0.2.0",
             "codelitdev/medialit",
@@ -99,5 +103,35 @@ describe("desktop release helpers", () => {
             },
         });
         expect(() => manifest([], "desktop-v0.2.0", "a/b")).toThrow();
+    });
+
+    test("latest.json serves Windows and both Macs from one release", () => {
+        const result = manifest(
+            [
+                { name: "MediaLit_0.2.0_x64-setup.exe", signature: "win" },
+                {
+                    name: "MediaLit_0.2.0_universal.app.tar.gz",
+                    signature: "mac\n",
+                },
+            ],
+            "desktop-v0.2.0",
+            "codelitdev/medialit",
+        );
+        const base =
+            "https://github.com/codelitdev/medialit/releases/download/desktop-v0.2.0";
+        expect(result.platforms).toEqual({
+            "windows-x86_64": {
+                signature: "win",
+                url: `${base}/MediaLit_0.2.0_x64-setup.exe`,
+            },
+            "darwin-aarch64": {
+                signature: "mac",
+                url: `${base}/MediaLit_0.2.0_universal.app.tar.gz`,
+            },
+            "darwin-x86_64": {
+                signature: "mac",
+                url: `${base}/MediaLit_0.2.0_universal.app.tar.gz`,
+            },
+        });
     });
 });
