@@ -1,29 +1,38 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-product="medialit">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>MediaLit</title>
+        <link rel="stylesheet" href="fonts.css" />
+        <link rel="stylesheet" href="codelit.css" />
         <link rel="stylesheet" href="style.css" />
         <link rel="stylesheet" href="panel.css" />
     </head>
     <body class="panel">
         <header class="panel-head">
-            <img src="logo-medialit.svg" alt="" class="logo" />
+            <img src="logo-medialit.svg" alt="" class="panel-logo" />
             <div class="panel-title">
-                <strong>MediaLit</strong>
+                <span class="panel-name-line">MediaLit</span>
                 <span id="account" class="panel-account"></span>
             </div>
             <button
                 id="settings"
-                class="icon-button"
+                type="button"
+                class="cl-iconbtn cl-iconbtn--md"
                 title="Settings"
                 aria-label="Settings"
             ></button>
         </header>
-        <p id="status" class="panel-status" role="status" aria-live="polite">
-            Starting…
-        </p>
+        <div class="panel-status-row">
+            <span
+                id="status"
+                class="cl-badge cl-badge--neutral status-badge"
+                role="status"
+                aria-live="polite"
+                >Starting…</span
+            >
+        </div>
         <main id="list" class="panel-list"></main>
         <footer id="actions" class="panel-actions"></footer>
         <script type="module" src="panel.js"></script>

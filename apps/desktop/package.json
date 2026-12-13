@@ -14,6 +14,8 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@fontsource-variable/hanken-grotesk": "^5.3.1",
+        "@fontsource/spline-sans-mono": "^5.3.1",
         "@medialit/auth": "workspace:*",
         "@medialit/sync-core": "workspace:*",
         "@tauri-apps/api": "^2.0.0",

@@ -1,22 +1,30 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-product="medialit">
     <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>MediaLit</title>
+        <link rel="stylesheet" href="fonts.css" />
+        <link rel="stylesheet" href="codelit.css" />
         <link rel="stylesheet" href="style.css" />
     </head>
-    <body>
-        <header>
-            <h1>
-                <img src="logo-medialit.svg" alt="" class="logo" />
-                MediaLit
-            </h1>
-            <p id="status" class="status" role="status" aria-live="polite">
-                Starting…
-            </p>
+    <body class="window">
+        <header class="app-header">
+            <img src="logo-medialit.svg" alt="" class="app-logo" />
+            <div class="app-title">
+                <span class="app-name">MediaLit</span>
+                <span id="account-line" class="app-account"></span>
+            </div>
+            <span
+                id="status"
+                class="cl-badge cl-badge--neutral status-badge"
+                role="status"
+                aria-live="polite"
+                >Starting…</span
+            >
         </header>
-        <main id="app"></main>
+        <nav id="tabs" class="app-tabs" aria-label="Settings" hidden></nav>
+        <main id="app" class="app-main"></main>
         <script type="module" src="main.js"></script>
     </body>
 </html>
