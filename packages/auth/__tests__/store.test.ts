@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import {
+    accountEmail,
     fileStore,
     freshCredentials,
     keychainStore,
@@ -174,6 +175,88 @@ describe("freshCredentials", () => {
             (err) =>
                 err instanceof SignInRequiredError &&
                 err.reason === "signed_out",
+        );
+    });
+});
+
+describe("accountEmail", () => {
+    test("asks userinfo when the sign-in saved no email, and keeps it", async () => {
+        let userinfoCalls = 0;
+        const server = http.createServer(async (req, res) => {
+            for await (const _ of req);
+            res.writeHead(200, { "content-type": "application/json" });
+            if (req.url === "/.well-known/oauth-protected-resource") {
+                res.end(
+                    JSON.stringify({
+                        resource: `${base}/mcp`,
+                        authorization_servers: [`${base}/auth`],
+                    }),
+                );
+            } else if (
+                req.url === "/.well-known/oauth-authorization-server/auth"
+            ) {
+                res.end(
+                    JSON.stringify({
+                        token_endpoint: `${base}/token`,
+                        userinfo_endpoint: `${base}/userinfo`,
+                    }),
+                );
+            } else if (req.url === "/userinfo") {
+                userinfoCalls++;
+                const ok = req.headers.authorization === "Bearer good";
+                res.end(
+                    JSON.stringify(
+                        ok ? { sub: "u1", email: "me@example.com" } : {},
+                    ),
+                );
+            } else {
+                res.writeHead(404).end();
+            }
+        });
+        await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+        const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+        const dir = await mkdtemp(join(tmpdir(), "medialit-auth-"));
+        const store = fileStore(join(dir, "credentials.json"));
+        await store.save({
+            current: base,
+            servers: {
+                [base]: {
+                    clientId: "c1",
+                    tokenEndpoint: `${base}/token`,
+                    resource: `${base}/mcp`,
+                    accessToken: "good",
+                    refreshToken: "refresh-1",
+                    expiresAt: Date.now() + 3600_000,
+                },
+            },
+        });
+        try {
+            assert.strictEqual(
+                await accountEmail(store, base),
+                "me@example.com",
+            );
+            assert.strictEqual(
+                (await store.load()).servers[base].email,
+                "me@example.com",
+            );
+            // Saved, so the server isn't asked again.
+            assert.strictEqual(
+                await accountEmail(store, base),
+                "me@example.com",
+            );
+            assert.strictEqual(userinfoCalls, 1);
+        } finally {
+            server.close();
+        }
+    });
+
+    test("is undefined when the server can't say", async () => {
+        const dir = await mkdtemp(join(tmpdir(), "medialit-auth-"));
+        const store = fileStore(join(dir, "credentials.json"));
+        assert.strictEqual(
+            await accountEmail(store, "http://127.0.0.1:9"),
+            undefined,
         );
     });
 });

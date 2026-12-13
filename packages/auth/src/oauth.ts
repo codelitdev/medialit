@@ -143,7 +143,7 @@ export async function authorize(
 }
 
 /** Only for showing who is logged in, so failures are ignored. */
-async function fetchEmail(
+export async function fetchEmail(
     userinfoEndpoint: string,
     accessToken: string,
 ): Promise<string | undefined> {

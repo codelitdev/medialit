@@ -2,6 +2,7 @@ import {
     authorize,
     CLI_CLIENT,
     discover,
+    fetchEmail,
     refresh,
     register,
     revoke,
@@ -63,6 +64,35 @@ export async function signIn(
     credentials.current = endpoint;
     await store.save(credentials);
     return server;
+}
+
+/**
+ * The signed-in account's email, asking the server when the saved
+ * credentials have none (a sign-in whose token response carried no email)
+ * and saving the answer. Only for display: undefined when it can't be found.
+ */
+export async function accountEmail(
+    store: CredentialStore,
+    endpoint: string,
+): Promise<string | undefined> {
+    try {
+        const server = await freshCredentials(store, endpoint);
+        if (server.email) return server.email;
+        if (!server.accessToken) return undefined;
+        const { userinfoEndpoint } = await discover(endpoint);
+        if (!userinfoEndpoint) return undefined;
+        const email = await fetchEmail(userinfoEndpoint, server.accessToken);
+        if (!email) return undefined;
+        const credentials = await store.load();
+        const saved = credentials.servers[endpoint];
+        if (saved?.refreshToken) {
+            saved.email = email;
+            await store.save(credentials);
+        }
+        return email;
+    } catch {
+        return undefined;
+    }
 }
 
 /** Revokes the refresh token and forgets the tokens, keeping the client. */
