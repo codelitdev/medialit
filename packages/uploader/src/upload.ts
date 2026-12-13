@@ -13,6 +13,9 @@ const DEFAULT_RETRY_DELAYS = [0, 3000, 5000, 10000];
  */
 export const DEFAULT_CHUNK_SIZE = 48 * 1024 * 1024;
 
+/** See `stallTimeoutMs`. Long enough for MediaLit to store a whole chunk. */
+export const DEFAULT_STALL_TIMEOUT_MS = 2 * 60 * 1000;
+
 const RETRYABLE_CLIENT_ERRORS = new Set([408, 409, 423, 429]);
 
 /**
@@ -78,9 +81,11 @@ export async function uploadFile(
 
     return new Promise<UploadedMedia>((resolve, reject) => {
         let settled = false;
+        let stallTimer: ReturnType<typeof setTimeout> | undefined;
         const settle = (finish: () => void) => {
             if (settled) return;
             settled = true;
+            clearTimeout(stallTimer);
             signal?.removeEventListener("abort", onAbort);
             finish();
         };
@@ -103,10 +108,20 @@ export async function uploadFile(
                     : {}),
             },
             retryDelays: options.retryDelays || DEFAULT_RETRY_DELAYS,
-            onShouldRetry: (err) => shouldRetryUpload(err),
+            onShouldRetry: (err) => {
+                const retry = shouldRetryUpload(err);
+                // Waiting to retry is not a stall: the next request
+                // starts the clock again.
+                if (retry) clearTimeout(stallTimer);
+                return retry;
+            },
+            onBeforeRequest: () => moved(),
+            onAfterResponse: () => moved(),
+            onChunkComplete: () => moved(),
             chunkSize: options.chunkSize || DEFAULT_CHUNK_SIZE,
             removeFingerprintOnSuccess: true,
             onProgress: (bytesUploaded, bytesTotal) => {
+                moved();
                 options.onProgress?.({
                     bytesUploaded,
                     bytesTotal,
@@ -138,6 +153,25 @@ export async function uploadFile(
             upload.abort().catch(() => undefined);
             settle(() => reject(new UploadAbortedError()));
         };
+
+        // A connection can hang without closing, and tus-js-client then
+        // waits forever. Give up when nothing has moved for a while, the
+        // way a lost connection fails, so the caller can try again.
+        const stallMs = options.stallTimeoutMs ?? DEFAULT_STALL_TIMEOUT_MS;
+        function moved() {
+            if (!stallMs || settled) return;
+            clearTimeout(stallTimer);
+            stallTimer = setTimeout(() => {
+                upload.abort().catch(() => undefined);
+                settle(() =>
+                    reject(
+                        new MediaLitUploadError(
+                            `The upload stalled: nothing moved for ${Math.round(stallMs / 1000)} seconds`,
+                        ),
+                    ),
+                );
+            }, stallMs);
+        }
         signal?.addEventListener("abort", onAbort, { once: true });
 
         const start = async () => {
@@ -149,7 +183,10 @@ export async function uploadFile(
                     upload.resumeFromPreviousUpload(previous[0]);
                 }
             }
-            if (!settled) upload.start();
+            if (!settled) {
+                moved();
+                upload.start();
+            }
         };
         start();
     });

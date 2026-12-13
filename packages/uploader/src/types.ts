@@ -80,6 +80,11 @@ export interface UploadFileOptions extends SignatureOptions {
     chunkSize?: number;
     /** Milliseconds to wait before each retry. */
     retryDelays?: number[];
+    /** Fail the upload when nothing moves for this many milliseconds: no
+     * bytes sent and no answer from MediaLit, as when a connection hangs
+     * without closing. It fails like a lost connection, so the caller can
+     * try again. Defaults to 2 minutes; 0 waits forever. */
+    stallTimeoutMs?: number;
     /** Resume an interrupted upload of the same file. Defaults to `true`. */
     resume?: boolean;
     signal?: AbortSignal;
