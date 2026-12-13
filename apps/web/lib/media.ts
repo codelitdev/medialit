@@ -1,6 +1,6 @@
 /** Native viewers the API can name. Each has a viewer in
     app/app/[appId]/files/file-preview/viewers. */
-export type MediaPreview = "markdown";
+export type MediaPreview = "markdown" | "csv" | "text";
 
 export type MediaListItem = {
     mediaId: string;
