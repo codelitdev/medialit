@@ -3,10 +3,13 @@
 import { useState } from "react";
 import { Check, ChevronDown, Copy, Download, ExternalLink } from "lucide-react";
 
-/** The newest Windows installer, under a name that stays the same across
+/** The newest desktop app downloads, under names that stay the same across
  * releases (see .github/workflows/desktop-release.yml). */
-const WINDOWS_DOWNLOAD_URL =
-    "https://github.com/codelitdev/medialit/releases/download/desktop-latest/MediaLit-Setup.exe";
+const DESKTOP_DOWNLOADS =
+    "https://github.com/codelitdev/medialit/releases/download/desktop-latest";
+const WINDOWS_DOWNLOAD_URL = `${DESKTOP_DOWNLOADS}/MediaLit-Setup.exe`;
+/** One universal app, for Apple silicon and Intel Macs. */
+const MAC_DOWNLOAD_URL = `${DESKTOP_DOWNLOADS}/MediaLit.dmg`;
 
 export default function ConnectGuide({
     appName,
@@ -171,22 +174,32 @@ export default function ConnectGuide({
 
             <section className="connect-docs-card">
                 <div>
-                    <strong>Desktop app for Windows</strong>
+                    <strong>Desktop app for Windows and Mac</strong>
                     <p>
                         Keep a folder on your computer in sync with {appName}.
                         Sign in after installing and choose {appName}.
                     </p>
                     <p className="mt-1 text-xs text-muted-foreground">
                         If Windows says it protected your PC, choose More info,
-                        then Run anyway.
+                        then Run anyway. On a Mac, drag MediaLit to
+                        Applications. If macOS won’t open it, choose Open Anyway
+                        in System Settings → Privacy &amp; Security.
                     </p>
                 </div>
-                <a
-                    className="workspace-button secondary"
-                    href={WINDOWS_DOWNLOAD_URL}
-                >
-                    <Download aria-hidden="true" /> Download for Windows
-                </a>
+                <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                    <a
+                        className="workspace-button secondary"
+                        href={WINDOWS_DOWNLOAD_URL}
+                    >
+                        <Download aria-hidden="true" /> Download for Windows
+                    </a>
+                    <a
+                        className="workspace-button secondary"
+                        href={MAC_DOWNLOAD_URL}
+                    >
+                        <Download aria-hidden="true" /> Download for Mac
+                    </a>
+                </div>
             </section>
 
             <section className="connect-docs-card">
