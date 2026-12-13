@@ -20,7 +20,14 @@ export interface HttpRemoteOptions {
     fetch?: typeof fetch;
     /** Bytes per tus request. */
     chunkSize?: number;
+    /** Give up on an API request, or an upload that stops moving, after
+     * this many milliseconds, as if the connection were lost, so a hung
+     * connection can't stall syncing. Defaults to 2 minutes: long enough
+     * for MediaLit to seal a big file. */
+    timeoutMs?: number;
 }
+
+const DEFAULT_TIMEOUT_MS = 2 * 60 * 1000;
 
 const MIME_TYPES: Record<string, string> = {
     jpg: "image/jpeg",
@@ -72,10 +79,12 @@ const MEDIA_ID = /^[A-Za-z0-9_-]+$/;
 export class HttpRemote implements Remote {
     private readonly endpoint: string;
     private readonly fetch: typeof fetch;
+    private readonly timeoutMs: number;
 
     constructor(private readonly options: HttpRemoteOptions) {
         this.endpoint = trimSlashes(options.endpoint);
         this.fetch = options.fetch ?? fetch;
+        this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     }
 
     async changes(
@@ -153,6 +162,7 @@ export class HttpRemote implements Remote {
                     : { uniquePath: true }),
                 resume: false,
                 chunkSize: this.options.chunkSize,
+                stallTimeoutMs: this.timeoutMs,
                 signal: request.signal,
                 onProgress: ({ bytesUploaded }) =>
                     request.onProgress?.(bytesUploaded),
@@ -257,12 +267,20 @@ export class HttpRemote implements Remote {
                     options.body === undefined
                         ? undefined
                         : JSON.stringify(options.body),
-                signal: options.signal,
+                signal: this.withTimeout(options.signal),
             });
         } catch (error) {
-            if ((error as Error)?.name === "AbortError") throw error;
+            // The caller's own abort, as opposed to the timeout's.
+            if (options.signal?.aborted) throw error;
             throw offline(error);
         }
+    }
+
+    /** The caller's signal, if any, plus the request timeout. */
+    private withTimeout(signal?: AbortSignal): AbortSignal | undefined {
+        if (!this.timeoutMs) return signal;
+        const timeout = AbortSignal.timeout(this.timeoutMs);
+        return signal ? AbortSignal.any([signal, timeout]) : timeout;
     }
 
     private async check(response: Response): Promise<void> {
