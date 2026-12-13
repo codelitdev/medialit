@@ -45,7 +45,7 @@ import {
     setBadge,
     statusBadge,
 } from "./dom";
-import { formatBytes, previewSummary } from "./format";
+import { computerTrash, formatBytes, previewSummary } from "./format";
 import { activityRow, type FileKind, timeAgo } from "./panel-format";
 
 followSystemTheme();
@@ -652,7 +652,7 @@ function firstSyncCard(busy: boolean): HTMLElement {
             preview.remoteDeletes || preview.localDeletes
                 ? callout(
                       "info",
-                      "Deleted files go to MediaLit's trash or this computer's recycle bin, where you can restore them.",
+                      `Deleted files go to MediaLit's trash or ${computerTrash(navigator.userAgent)} on this computer, where you can restore them.`,
                   )
                 : null,
             preview.issues.length

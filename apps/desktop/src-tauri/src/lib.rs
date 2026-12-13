@@ -216,7 +216,7 @@ fn on_message<R: Runtime>(app: &AppHandle<R>, message: Value) {
             tauri::async_runtime::spawn_blocking(move || {
                 let reply = match message["kind"].as_str() {
                     // The recycle bin on Windows, the Trash on macOS.
-                    Some("trash") => match trash::delete(&path) {
+                    Some("trash") => match move_to_trash(&path) {
                         Ok(()) => json!({ "cmd": "reply", "id": id, "ok": true }),
                         Err(error) => {
                             json!({ "cmd": "reply", "id": id, "ok": false, "error": error.to_string() })
@@ -246,6 +246,37 @@ fn on_message<R: Runtime>(app: &AppHandle<R>, message: Value) {
         }
         _ => {}
     }
+}
+
+/// Moves a file to the recycle bin on Windows, the Trash on macOS.
+fn move_to_trash(path: &str) -> Result<(), trash::Error> {
+    #[cfg(target_os = "macos")]
+    {
+        // The default asks Finder through AppleScript, which needs a
+        // permission prompt and plays Finder's sound for every file.
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        let mut context = trash::TrashContext::default();
+        context.set_delete_method(DeleteMethod::NsFileManager);
+        context.delete(path)
+    }
+    #[cfg(not(target_os = "macos"))]
+    trash::delete(path)
+}
+
+/// The tray icon: the app icon on Windows; on macOS a template image, which
+/// the menu bar tints to suit a light or dark menu bar.
+fn with_tray_icon<R: Runtime>(
+    tray: TrayIconBuilder<R>,
+    app: &tauri::App<R>,
+) -> tauri::Result<TrayIconBuilder<R>> {
+    #[cfg(target_os = "macos")]
+    {
+        let _ = app;
+        let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/menu-bar.png"))?;
+        Ok(tray.icon_templated(icon))
+    }
+    #[cfg(not(target_os = "macos"))]
+    Ok(tray.icon(app.default_window_icon().cloned().expect("an app icon")))
 }
 
 /// One line for the tray tooltip and the menu's first item.
@@ -562,8 +593,7 @@ pub fn run() {
 
             let handle = app.handle().clone();
             let menu = build_menu(&handle, "Starting…", false, false, false, &[], None)?;
-            TrayIconBuilder::with_id(TRAY_ID)
-                .icon(app.default_window_icon().cloned().expect("an app icon"))
+            with_tray_icon(TrayIconBuilder::with_id(TRAY_ID), app)?
                 .tooltip("MediaLit")
                 .menu(&menu)
                 // A left click opens the panel; a right click the menu.
