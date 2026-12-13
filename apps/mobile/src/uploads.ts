@@ -21,6 +21,10 @@ export interface UploadItem {
     originalName?: string;
     /** Which copy of the name `name` is: 2 for `name (2).ext`. */
     copy?: number;
+    /** The account it goes to (see `ownerOf`), set when it is added. It
+     * runs only while that account is signed in, so a file chosen on one
+     * server never goes to another. */
+    owner?: string;
     /** Its folder in MediaLit, such as `/photos`. */
     folder: string;
     /** The file on the phone. */
@@ -40,6 +44,8 @@ export interface UploadItem {
 export type UploadAction =
     | { type: "add"; item: UploadItem }
     | { type: "start"; id: string }
+    /** Stopped before it finished, as at sign-out: it waits to continue. */
+    | { type: "stopped"; id: string }
     | { type: "signed"; id: string; signature: string }
     /** `bytesTotal` is what tus read from the file, which can differ from
      * the size the picker reported. */
@@ -78,6 +84,12 @@ export function reduceUploads(
                 state: item.mediaId ? "sealing" : "uploading",
                 error: undefined,
             }));
+        case "stopped":
+            return update((item) =>
+                item.state === "uploading" || item.state === "sealing"
+                    ? { state: "queued" }
+                    : {},
+            );
         case "signed":
             return update(() => ({ signature: action.signature }));
         case "progress":
@@ -129,10 +141,26 @@ export function afterRestart(items: UploadItem[]): UploadItem[] {
     );
 }
 
-/** The next item to run, oldest first. One at a time, so a phone on a slow
- * connection finishes one file before starting the next. */
-export function nextQueued(items: UploadItem[]): UploadItem | undefined {
-    return items.filter((item) => item.state === "queued").at(-1);
+/** Who an upload belongs to: the account's server and email. */
+export function ownerOf(account: { endpoint: string; email?: string }): string {
+    return `${account.endpoint} ${account.email ?? ""}`;
+}
+
+/** Whether an item belongs to `owner`. Items saved before uploads had an
+ * owner belong to whoever is signed in. */
+export function belongsTo(item: UploadItem, owner: string): boolean {
+    return (item.owner ?? owner) === owner;
+}
+
+/** The next item to run for `owner`, oldest first. One at a time, so a
+ * phone on a slow connection finishes one file before starting the next. */
+export function nextQueued(
+    items: UploadItem[],
+    owner: string,
+): UploadItem | undefined {
+    return items
+        .filter((item) => item.state === "queued" && belongsTo(item, owner))
+        .at(-1);
 }
 
 function trim(items: UploadItem[]): UploadItem[] {

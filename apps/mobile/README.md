@@ -10,7 +10,7 @@ Tracked in [#368](https://github.com/codelitdev/medialit/issues/368).
 - **Self-hosted servers:** Sign in goes to MediaLit Cloud (`api.medialit.cloud`). **Use a self-hosted server** on the sign-in screen takes another server's address, checks that it is a MediaLit server that lets apps sign in (OAuth discovery and dynamic client registration), then signs in there. The app then talks to the account's server, which the Account screen shows. HTTPS is required, except on a local network.
 - **Browse:** one folder at a time, its folders (`POST /media/folders`) and then its files (`POST /media/get` with `subfolders: false`), 30 at a time, with thumbnails. Each folder is its own screen, so back goes up a folder; pull down to refresh.
 - **Preview:** images, videos and audio, and like the web app, Markdown, CSV and TSV, and plain text, data and source files (up to 2 MB), open in the app (`POST /media/get/:id` gives the file's URL, temporary for a private file). Other files open in the browser. It opens as a sheet that shows the file's details, shares its link, and moves it to the Trash (`DELETE /media/delete/:id`).
-- **Upload:** the Upload button takes a photo or video, chooses photos and videos from the library, or chooses any files. Uploads go into the open folder.
+- **Upload:** the Upload button takes a photo or video, chooses photos and videos from the library, or chooses any files. Uploads go into the open folder, on the account that chose them: they run and are listed only while that account is signed in, and signing out stops the running one until it signs in again.
 
 Search, filters, sorting, renaming and moving files are not in the app yet.
 

@@ -8,16 +8,24 @@ import {
     isUploadAbortedError,
     uploadFile,
 } from "@medialit/uploader";
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import {
+    useCallback,
+    useEffect,
+    useMemo,
+    useReducer,
+    useRef,
+    useState,
+} from "react";
 import { Platform } from "react-native";
 import { ApiError, createSignature, seal } from "./api";
 import { numberedName } from "./naming";
-import { SignedOutError, signedInServer } from "./auth";
+import { SignedOutError } from "./auth";
 import type { Picked } from "./pick";
 import { storage } from "./storage";
 import { fingerprintOf, forgetUpload, tusStorage } from "./tus-storage";
 import {
     afterRestart,
+    belongsTo,
     nextQueued,
     reduceUploads,
     type UploadAction,
@@ -47,8 +55,12 @@ function reducer(state: State, action: Action): State {
     return { ...state, items: reduceUploads(state.items, action) };
 }
 
+/**
+ * `owner` is the signed-in account (`ownerOf`), or null when signed out.
+ * Only that account's uploads run and are listed; the rest wait for it.
+ */
 export function useUploads(
-    signedIn: boolean,
+    owner: string | null,
     onSignedOut: () => void,
     onUploaded: (item: UploadItem) => void,
 ) {
@@ -81,31 +93,48 @@ export function useUploads(
         }
     }, [state]);
 
+    // Signing out, or into another account, stops the running upload: it
+    // waits, with its signature, until its own account signs in again.
+    const runningFor = useRef<{ id: string; owner: string } | null>(null);
     useEffect(() => {
-        if (!state.loaded || !signedIn || activeId) return;
-        const next = nextQueued(state.items);
+        const running = runningFor.current;
+        if (running && running.owner !== owner) {
+            dispatch({ type: "stopped", id: running.id });
+            controller.current?.abort();
+        }
+    }, [owner]);
+
+    useEffect(() => {
+        if (!state.loaded || !owner || activeId) return;
+        const next = nextQueued(state.items, owner);
         if (!next) return;
         const abort = new AbortController();
         controller.current = abort;
+        runningFor.current = { id: next.id, owner };
         setActiveId(next.id);
         run(
-            next,
+            { ...next, owner: next.owner ?? owner },
             dispatch,
             abort.signal,
             () => signedOut.current(),
             (item) => uploaded.current(item),
         ).finally(() => {
             controller.current = null;
+            runningFor.current = null;
             setActiveId(null);
         });
-    }, [state, signedIn, activeId]);
+    }, [state, owner, activeId]);
 
-    const add = useCallback((picked: Picked[]) => {
-        for (const { item, file } of picked) {
-            if (file) webFiles.set(item.id, file);
-            dispatch({ type: "add", item });
-        }
-    }, []);
+    const add = useCallback(
+        (picked: Picked[]) => {
+            if (!owner) return;
+            for (const { item, file } of picked) {
+                if (file) webFiles.set(item.id, file);
+                dispatch({ type: "add", item: { ...item, owner } });
+            }
+        },
+        [owner],
+    );
 
     const retry = useCallback(
         (id: string) => dispatch({ type: "retry", id }),
@@ -122,7 +151,13 @@ export function useUploads(
         [activeId],
     );
 
-    return { loaded: state.loaded, items: state.items, add, retry, remove };
+    const items = useMemo(
+        () =>
+            owner ? state.items.filter((item) => belongsTo(item, owner)) : [],
+        [state.items, owner],
+    );
+
+    return { loaded: state.loaded, items, add, retry, remove };
 }
 
 async function run(
@@ -146,7 +181,7 @@ async function run(
             const media = await uploadFile(source as Blob, {
                 getSignature: async () => ({
                     signature,
-                    endpoint: await signedInServer(),
+                    endpoint: serverOf(item),
                 }),
                 fileName: item.name,
                 mimeType: item.mimeType,
@@ -193,6 +228,13 @@ async function run(
         if (error instanceof SignedOutError) onSignedOut();
         dispatch({ type: "failed", id: item.id, ...describe(error) });
     }
+}
+
+/** The server an item goes to, from its owner. */
+function serverOf(item: UploadItem): string {
+    const server = item.owner?.split(" ")[0];
+    if (!server) throw new SignedOutError();
+    return server;
 }
 
 /** What tus-js-client reads: a `{ uri, name, size, type }` object in React

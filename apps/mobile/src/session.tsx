@@ -20,6 +20,7 @@ import {
     type Account,
 } from "./auth";
 import { useUploads } from "./queue";
+import { ownerOf } from "./uploads";
 import type { UploadItem } from "./uploads";
 
 interface Session {
@@ -80,7 +81,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const uploads = useUploads(
-        !!account,
+        account ? ownerOf(account) : null,
         () => setAccount(null),
         setLastUploaded,
     );

@@ -34,7 +34,7 @@ export default function AccountScreen() {
         Alert.alert(
             "Sign out?",
             unfinished
-                ? "Unfinished uploads stop, and continue when you sign in again."
+                ? "Unfinished uploads stop, and continue when you sign in to this account again."
                 : "You can sign in again at any time.",
             [
                 { text: "Cancel", style: "cancel" },

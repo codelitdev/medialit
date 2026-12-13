@@ -1,12 +1,19 @@
 /// <reference types="bun" />
 import { describe, expect, test } from "bun:test";
 import {
+    belongsTo,
+    ownerOf,
     MAX_ITEMS,
     afterRestart,
     nextQueued,
     reduceUploads,
     type UploadItem,
 } from "../src/uploads";
+
+const OWNER = ownerOf({
+    endpoint: "https://api.medialit.cloud",
+    email: "a@example.com",
+});
 
 const item = (id: string, patch: Partial<UploadItem> = {}): UploadItem => ({
     id,
@@ -146,8 +153,42 @@ describe("nextQueued", () => {
             item("oldest"),
             item("finished", { state: "done" }),
         ];
-        expect(nextQueued(items)?.id).toBe("oldest");
-        expect(nextQueued([item("x", { state: "done" })])).toBeUndefined();
+        expect(nextQueued(items, OWNER)?.id).toBe("oldest");
+        expect(
+            nextQueued([item("x", { state: "done" })], OWNER),
+        ).toBeUndefined();
+    });
+
+    test("runs only the signed-in account's uploads", () => {
+        const other = ownerOf({ endpoint: "https://media.example.com" });
+        const items = [
+            item("mine", { owner: OWNER }),
+            item("theirs", { owner: other }),
+        ];
+        expect(nextQueued(items, OWNER)?.id).toBe("mine");
+        expect(nextQueued(items, other)?.id).toBe("theirs");
+        expect(belongsTo(item("old"), OWNER)).toBe(true);
+    });
+});
+
+describe("stopped", () => {
+    test("a running upload waits again, keeping its signature", () => {
+        const [stopped, untouched] = reduceUploads(
+            [
+                item("a", { state: "uploading", signature: "sig" }),
+                item("b", { state: "failed" }),
+            ],
+            { type: "stopped", id: "a" },
+        );
+        expect(stopped.state).toBe("queued");
+        expect(stopped.signature).toBe("sig");
+        expect(
+            reduceUploads([item("b", { state: "failed" })], {
+                type: "stopped",
+                id: "b",
+            })[0].state,
+        ).toBe("failed");
+        expect(untouched.state).toBe("failed");
     });
 });
 
