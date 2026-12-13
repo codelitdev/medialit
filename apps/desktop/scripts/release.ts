@@ -70,13 +70,17 @@ export function versionFromTag(tag: string): string {
     return match[1];
 }
 
-/** Which updater platform an installer serves, by its file name. */
-export function platformOf(file: string): string | null {
-    if (/_x64-setup\.exe$/.test(file)) return "windows-x86_64";
-    if (/_arm64-setup\.exe$/.test(file)) return "windows-aarch64";
-    if (/_aarch64\.app\.tar\.gz$/.test(file)) return "darwin-aarch64";
-    if (/_x64\.app\.tar\.gz$/.test(file)) return "darwin-x86_64";
-    return null;
+/** Which updater platforms an installer or update package serves, by its file name. */
+export function platformsOf(file: string): string[] {
+    if (/_x64-setup\.exe$/.test(file)) return ["windows-x86_64"];
+    if (/_arm64-setup\.exe$/.test(file)) return ["windows-aarch64"];
+    if (/_aarch64\.app\.tar\.gz$/.test(file)) return ["darwin-aarch64"];
+    if (/_x64\.app\.tar\.gz$/.test(file)) return ["darwin-x86_64"];
+    // One app for Apple silicon and Intel.
+    if (/_universal\.app\.tar\.gz$/.test(file)) {
+        return ["darwin-aarch64", "darwin-x86_64"];
+    }
+    return [];
 }
 
 export interface Manifest {
@@ -94,15 +98,15 @@ export function manifest(
 ): Manifest {
     const platforms: Manifest["platforms"] = {};
     for (const { name, signature } of files) {
-        const platform = platformOf(name);
-        if (!platform) continue;
-        if (platforms[platform]) {
-            throw new Error(`Two installers for ${platform}`);
+        for (const platform of platformsOf(name)) {
+            if (platforms[platform]) {
+                throw new Error(`Two installers for ${platform}`);
+            }
+            platforms[platform] = {
+                signature: signature.trim(),
+                url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(name)}`,
+            };
         }
-        platforms[platform] = {
-            signature: signature.trim(),
-            url: `https://github.com/${repo}/releases/download/${tag}/${encodeURIComponent(name)}`,
-        };
     }
     if (!Object.keys(platforms).length) {
         throw new Error("No installers with signatures found");
