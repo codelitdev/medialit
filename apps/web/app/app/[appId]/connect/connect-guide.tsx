@@ -172,8 +172,8 @@ export default function ConnectGuide({
                 </div>
             </details>
 
-            <section className="connect-docs-card">
-                <div>
+            <section className="connect-docs-card flex-wrap">
+                <div className="min-w-64 flex-1">
                     <strong>Desktop app for Windows and Mac</strong>
                     <p>
                         Keep a folder on your computer in sync with {appName}.
@@ -186,7 +186,7 @@ export default function ConnectGuide({
                         in System Settings → Privacy &amp; Security.
                     </p>
                 </div>
-                <div className="flex shrink-0 flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap gap-2">
                     <a
                         className="workspace-button secondary"
                         href={WINDOWS_DOWNLOAD_URL}
