@@ -276,6 +276,49 @@ describe("uploadFile", () => {
         assert.strictEqual(patches.length, 1);
     });
 
+    test("resumes from a urlStorage, as in React Native, and forgets the upload once done", async () => {
+        const kept = new Map<string, { fingerprint: string; upload: object }>();
+        let nextKey = 1;
+        const urlStorage = {
+            findAllUploads: async () =>
+                [...kept].map(([key, v]) => ({
+                    ...v.upload,
+                    urlStorageKey: key,
+                })),
+            findUploadsByFingerprint: async (fingerprint: string) =>
+                [...kept]
+                    .filter(([, v]) => v.fingerprint === fingerprint)
+                    .map(([key, v]) => ({ ...v.upload, urlStorageKey: key })),
+            removeUpload: async (key: string) => {
+                kept.delete(key);
+            },
+            addUpload: async (fingerprint: string, upload: object) => {
+                const key = String(nextKey++);
+                kept.set(key, { fingerprint, upload });
+                return key;
+            },
+        };
+        const options = {
+            ...signature(),
+            fileName: "hello.txt",
+            retryDelays: [],
+            urlStorage: urlStorage as never,
+            fingerprint: async () => "phone-video-1",
+        };
+
+        server.failPatches = { status: 403, times: 1 };
+        await assert.rejects(uploadFile(fileOf("hello"), options));
+        assert.strictEqual(kept.size, 1);
+
+        server.requests.length = 0;
+        const result = await uploadFile(fileOf("hello"), options);
+        assert.deepStrictEqual(result, media);
+        const methods = server.requests.map((r) => r.method);
+        assert.ok(!methods.includes("POST"), "resumed, not started again");
+        assert.ok(methods.includes("HEAD"));
+        assert.strictEqual(kept.size, 0);
+    });
+
     test("asks for a unique path and fails at once when it is taken", async () => {
         const taken =
             'A file already exists at path "/a/hello.txt" in this app. Delete it first or upload to another path.';

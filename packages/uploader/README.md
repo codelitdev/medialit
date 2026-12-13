@@ -49,6 +49,8 @@ Uploads are temporary until your backend seals them with `medialit.seal(mediaId)
 | `chunkSize`         | `number`                                              | Bytes per request. Defaults to 48 MiB.                       |
 | `retryDelays`       | `number[]`                                            | Milliseconds before each retry.                              |
 | `resume`            | `boolean`                                             | Defaults to `true`.                                          |
+| `urlStorage`        | tus-js-client `UrlStorage`                            | Where unfinished uploads are kept. Needed in React Native.   |
+| `fingerprint`       | `(file, options) => Promise<string \| null>`          | The key an upload is kept under in `urlStorage`.             |
 | `signal`            | `AbortSignal`                                         | Cancels the upload.                                          |
 | `onProgress`        | `({ bytesUploaded, bytesTotal, percentage }) => void` |                                                              |
 
