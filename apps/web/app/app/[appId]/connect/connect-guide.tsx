@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Check, ChevronDown, Copy, ExternalLink } from "lucide-react";
+import { Check, ChevronDown, Copy, Download, ExternalLink } from "lucide-react";
+
+/** The newest Windows installer, under a name that stays the same across
+ * releases (see .github/workflows/desktop-release.yml). */
+const WINDOWS_DOWNLOAD_URL =
+    "https://github.com/codelitdev/medialit/releases/download/desktop-latest/MediaLit-Setup.exe";
 
 export default function ConnectGuide({
     appName,
@@ -163,6 +168,26 @@ export default function ConnectGuide({
                     ) : null}
                 </div>
             </details>
+
+            <section className="connect-docs-card">
+                <div>
+                    <strong>Desktop app for Windows</strong>
+                    <p>
+                        Keep a folder on your computer in sync with {appName}.
+                        Sign in after installing and choose {appName}.
+                    </p>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                        If Windows says it protected your PC, choose More info,
+                        then Run anyway.
+                    </p>
+                </div>
+                <a
+                    className="workspace-button secondary"
+                    href={WINDOWS_DOWNLOAD_URL}
+                >
+                    <Download aria-hidden="true" /> Download for Windows
+                </a>
+            </section>
 
             <section className="connect-docs-card">
                 <div>

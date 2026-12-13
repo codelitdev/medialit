@@ -3,6 +3,10 @@ name: Desktop release
 # Builds the desktop app's installers on a `desktop-v*` tag, publishes them
 # as a GitHub release, and points the app's updater at them.
 #
+# The `desktop-latest` release also holds the newest installer under a name
+# that never changes, so download links stay valid across releases:
+# https://github.com/<repo>/releases/download/desktop-latest/MediaLit-Setup.exe
+#
 # To release: bump the version in apps/desktop/package.json,
 # src-tauri/tauri.conf.json and src-tauri/Cargo.toml, merge, then push a tag
 # such as `desktop-v0.2.0` on that commit.
@@ -137,13 +141,15 @@ jobs:
                       --notes "Download and run \`MediaLit_${TAG#desktop-v}_x64-setup.exe\` to install MediaLit for Windows. Installed copies update themselves." \
                       --latest=false
 
-            # Last, so installed apps only learn of a release that exists.
-            - name: Point the updater at it
+            # Last, so installed apps and download links only learn of a
+            # release that exists.
+            - name: Point the updater and the download link at it
               run: |
                   if ! gh release view desktop-latest > /dev/null 2>&1; then
                       gh release create desktop-latest \
-                          --title "MediaLit desktop: update manifest" \
-                          --notes "Where installed copies of the MediaLit desktop app look for updates. Download installers from the desktop-v* releases." \
+                          --title "MediaLit desktop: latest" \
+                          --notes "The newest MediaLit for Windows installer, MediaLit-Setup.exe, and the manifest installed copies check for updates." \
                           --latest=false
                   fi
-                  gh release upload desktop-latest latest.json --clobber
+                  cp dist/*-setup.exe MediaLit-Setup.exe
+                  gh release upload desktop-latest MediaLit-Setup.exe latest.json --clobber
