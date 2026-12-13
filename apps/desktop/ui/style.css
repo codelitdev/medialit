@@ -559,3 +559,8 @@ textarea.cl-input {
     font-size: 0.6875rem;
     color: var(--muted-foreground);
 }
+
+/* A card with only a header and actions, such as the sign-in step. */
+.cl-card__header + .cl-card__footer {
+    margin-top: var(--space-2);
+}
