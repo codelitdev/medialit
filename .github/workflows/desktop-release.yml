@@ -169,14 +169,16 @@ jobs:
                   lipo -archs macos/MediaLit.app/Contents/MacOS/medialit-desktop
                   lipo -archs macos/MediaLit.app/Contents/MacOS/medialit-sync
                   codesign --verify --deep --strict macos/MediaLit.app
+                  # One flat folder: files from two folders would keep their
+                  # dmg/ and macos/ folders in the artifact, and the release
+                  # uploads only files.
+                  mkdir -p "$RUNNER_TEMP/macos"
+                  cp dmg/*.dmg "macos/$name" "macos/$name.sig" "$RUNNER_TEMP/macos/"
 
             - uses: actions/upload-artifact@v4
               with:
                   name: macos
-                  path: |
-                      apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-                      apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
-                      apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+                  path: ${{ runner.temp }}/macos/*
                   if-no-files-found: error
 
     publish:
@@ -201,6 +203,14 @@ jobs:
 
             - name: Write the update manifest
               run: bun apps/desktop/scripts/release.ts manifest dist "$TAG" "$GITHUB_REPOSITORY" > latest.json
+
+            - name: Check that every platform made it
+              run: |
+                  ls -l dist
+                  for platform in windows-x86_64 darwin-aarch64 darwin-x86_64; do
+                      jq -e --arg p "$platform" '.platforms[$p].url' latest.json
+                  done
+                  ls dist/*_universal.dmg dist/*_x64-setup.exe
 
             - name: Publish the release
               run: |
