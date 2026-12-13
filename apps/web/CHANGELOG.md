@@ -1,5 +1,13 @@
 # @medialit/web
 
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [5836407]
+    - @medialit/uploader@0.4.2
+    - @medialit/react@0.4.3
+
 ## 0.7.0
 
 ### Minor Changes

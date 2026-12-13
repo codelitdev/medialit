@@ -1,5 +1,16 @@
 # @medialit/desktop
 
+## 0.2.0
+
+### Minor Changes
+
+- 365d24e: Run on macOS as a menu bar app: a menu bar icon that follows light and dark mode, the same panel and menu as the Windows tray, no Dock icon, deleted files moved to the Trash without asking for Finder access, and the Mac's name as the device name.
+
+### Patch Changes
+
+- 5836407: An upload no longer waits forever on a connection that hangs without closing. `uploadFile` fails like a lost connection when nothing has moved for 2 minutes (the new `stallTimeoutMs` option; 0 turns it off), and the sync engine gives up on an API request after 2 minutes, so syncing reports "offline" and tries again instead of stalling until the app restarts.
+    - @medialit/sync-core@0.1.3
+
 ## 0.1.4
 
 ### Patch Changes

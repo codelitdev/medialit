@@ -1,5 +1,12 @@
 # @medialit/sync-core
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [5836407]
+    - @medialit/uploader@0.4.2
+
 ## 0.1.2
 
 ### Patch Changes
