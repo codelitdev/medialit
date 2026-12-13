@@ -5,6 +5,11 @@
  *   bun scripts/make-icon.ts icon-source.png
  *   bun x tauri icon icon-source.png
  *
+ * and the macOS menu bar icon, a template image: the same mark in black,
+ * keeping its opacity, which macOS tints to match the menu bar:
+ *
+ *   bun scripts/make-icon.ts --menu-bar src-tauri/icons/menu-bar.png
+ *
  * The logo's colours are OKLCH, which the SVG renderer does not read, so
  * they are converted to sRGB here. The view box is trimmed to the mark so
  * it fills the icon; the mark itself is unchanged.
@@ -53,10 +58,31 @@ export function iconSvg(logo: string): string {
         .replace('viewBox="0 0 64 64"', 'viewBox="6 6 52 52"');
 }
 
+/**
+ * The logo as a macOS template image: every colour black at the logo's own
+ * opacity, since macOS reads only the alpha of a template image.
+ */
+export function menuBarSvg(logo: string): string {
+    return iconSvg(logo).replace(
+        /rgba?\((\d+),(\d+),(\d+)(?:,([\d.]+))?\)/g,
+        (_, _r, _g, _b, alpha) =>
+            alpha === undefined ? "rgb(0,0,0)" : `rgba(0,0,0,${alpha})`,
+    );
+}
+
+/** 22 points high at 2x, the size of a menu bar icon on a Retina screen. */
+export const MENU_BAR_SIZE = 44;
+
 if (import.meta.main) {
-    const svg = iconSvg(await readFile(logoPath, "utf8"));
+    const logo = await readFile(logoPath, "utf8");
+    const menuBar = process.argv[2] === "--menu-bar";
+    const svg = menuBar ? menuBarSvg(logo) : iconSvg(logo);
+    const size = menuBar ? MENU_BAR_SIZE : 1024;
     await sharp(Buffer.from(svg), { density: 1200 })
-        .resize(1024, 1024)
+        .resize(size, size)
         .png()
-        .toFile(process.argv[2] ?? "icon-source.png");
+        .toFile(
+            (menuBar ? process.argv[3] : process.argv[2]) ??
+                (menuBar ? "menu-bar.png" : "icon-source.png"),
+        );
 }

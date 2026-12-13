@@ -52,6 +52,10 @@
         "category": "Productivity",
         "shortDescription": "Keep a folder in sync with MediaLit",
         "createUpdaterArtifacts": true,
+        "macOS": {
+            "signingIdentity": "-",
+            "minimumSystemVersion": "11.0"
+        },
         "windows": {
             "nsis": {
                 "installMode": "currentUser",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { iconSvg, oklchToRgb } from "../scripts/make-icon";
+import { iconSvg, menuBarSvg, oklchToRgb } from "../scripts/make-icon";
 
 const logo = createRequire(import.meta.url).resolve(
     "@codelitdev/design-system/assets/logo-medialit.svg",
@@ -23,5 +23,15 @@ describe("app icon from the official logo", () => {
         expect(paths(svg)).toEqual(paths(source));
         // No background shape: the icon stays transparent around the mark.
         expect(svg).not.toContain("<rect");
+    });
+
+    test("the menu bar icon is the same mark in black, keeping its opacity", async () => {
+        const source = await readFile(logo, "utf8");
+        const svg = menuBarSvg(source);
+        expect(svg).toContain('stroke="rgb(0,0,0)"');
+        expect(svg).toContain('fill="rgba(0,0,0,0.15)"');
+        expect(svg).not.toMatch(/rgba?\((?!0,0,0)/);
+        const paths = (s: string) => s.match(/<path[^>]*>/g);
+        expect(paths(svg)).toEqual(paths(source));
     });
 });

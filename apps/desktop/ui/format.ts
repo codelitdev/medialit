@@ -1,6 +1,11 @@
 import type { SyncPreview } from "@medialit/sync-core";
 import type { DesktopState } from "../sidecar/protocol";
 
+/** Where deleted files go on this computer, by `navigator.userAgent`. */
+export function computerTrash(userAgent: string): string {
+    return /Mac/.test(userAgent) ? "the Trash" : "the recycle bin";
+}
+
 export function formatBytes(bytes: number): string {
     if (bytes < 1024) return `${bytes} B`;
     const units = ["KB", "MB", "GB", "TB"];
