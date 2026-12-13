@@ -31,7 +31,11 @@ import {
     RefreshCw,
     TriangleAlert,
 } from "lucide";
-import type { Command, DesktopState } from "../sidecar/protocol";
+import {
+    type Command,
+    DEFAULT_ENDPOINT,
+    type DesktopState,
+} from "../sidecar/protocol";
 import {
     button,
     confirmDialog,
@@ -72,6 +76,10 @@ let tab: Tab = "sync";
 let editingFolders = false;
 /** A problem with what the user entered, shown under the field. */
 let folderError = "";
+/** Signing in to a MediaLit server other than MediaLit's own. */
+let ownServer = false;
+/** A problem with the server address the user entered. */
+let serverError = "";
 
 const FILE_ICONS: Record<FileKind, IconNode> = {
     image: FileImage,
@@ -377,31 +385,107 @@ function stepper(current: number): HTMLElement {
 }
 
 function signInCard(busy: boolean): HTMLElement {
+    const signInLabel = busy ? "Waiting for your browser…" : "Sign in";
+    const description =
+        "MediaLit opens in your browser. Sign in there, choose the app to sync, then come back here.";
+    if (!ownServer) {
+        return card(
+            "Sign in to MediaLit",
+            description,
+            [],
+            [
+                button(signInLabel, "primary", () => send({ cmd: "signIn" }), {
+                    icon: ExternalLink,
+                    disabled: busy,
+                }),
+                el("span", { class: "spacer" }),
+                button(
+                    "Use your own server",
+                    "ghost",
+                    () => {
+                        ownServer = true;
+                        render();
+                        document.getElementById("field-endpoint")?.focus();
+                    },
+                    { disabled: busy, size: "sm" },
+                ),
+            ],
+        );
+    }
+    const saved = state!.settings.endpoint;
+    const signInToOwn = () => {
+        const value = draft(
+            "endpoint",
+            saved === DEFAULT_ENDPOINT ? "" : saved,
+        ).trim();
+        const url = /^https?:\/\//i.test(value) ? URL.parse(value) : null;
+        if (!url) {
+            serverError = value
+                ? "Enter the full address, starting with https://"
+                : "Enter your MediaLit server's address.";
+            render();
+            document.getElementById("field-endpoint")?.focus();
+            return;
+        }
+        serverError = "";
+        render();
+        return send({ cmd: "signIn", endpoint: url.toString() });
+    };
     return card(
-        "Sign in to MediaLit",
-        "MediaLit opens in your browser. Sign in there, choose the app to sync, then come back here.",
+        "Sign in to your own MediaLit",
+        "Enter the address of the MediaLit server you run. MediaLit opens it in your browser to sign in.",
         [
-            field("endpoint", "MediaLit server", state!.settings.endpoint, {
-                type: "url",
-                mono: true,
-                hint: "Leave this as it is unless you run your own MediaLit.",
-            }),
+            el(
+                "div",
+                { class: "cl-field" },
+                el("label", {
+                    class: "cl-field__label",
+                    for: "field-endpoint",
+                    text: "Server address",
+                }),
+                el("input", {
+                    id: "field-endpoint",
+                    type: "url",
+                    class: `cl-input mono${serverError ? " cl-input--invalid" : ""}`,
+                    value: draft(
+                        "endpoint",
+                        saved === DEFAULT_ENDPOINT ? "" : saved,
+                    ),
+                    placeholder: "https://api.example.com",
+                    spellcheck: false,
+                    "aria-invalid": serverError ? "true" : undefined,
+                    onInput: (event: Event) => {
+                        drafts.endpoint = (
+                            event.target as HTMLInputElement
+                        ).value;
+                    },
+                    onKeydown: (event: KeyboardEvent) => {
+                        if (event.key === "Enter" && !busy) void signInToOwn();
+                    },
+                }),
+                serverError
+                    ? el("p", { class: "cl-field__error", text: serverError })
+                    : el("p", {
+                          class: "cl-field__hint",
+                          text: "The address of your MediaLit API, such as https://api.example.com.",
+                      }),
+            ),
         ],
         [
+            button(signInLabel, "primary", signInToOwn, {
+                icon: ExternalLink,
+                disabled: busy,
+            }),
+            el("span", { class: "spacer" }),
             button(
-                busy
-                    ? "Waiting for your browser…"
-                    : "Sign in with your browser",
-                "primary",
-                () =>
-                    send({
-                        cmd: "signIn",
-                        endpoint: draft(
-                            "endpoint",
-                            state!.settings.endpoint,
-                        ).trim(),
-                    }),
-                { icon: ExternalLink, disabled: busy },
+                "Use MediaLit instead",
+                "ghost",
+                () => {
+                    ownServer = false;
+                    serverError = "";
+                    render();
+                },
+                { disabled: busy, size: "sm" },
             ),
         ],
     );

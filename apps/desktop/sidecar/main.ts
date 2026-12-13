@@ -27,6 +27,7 @@ import {
     type SyncStatus,
 } from "@medialit/sync-core";
 import {
+    DEFAULT_ENDPOINT,
     PROTOCOL_VERSION,
     type Account,
     type Command,
@@ -36,7 +37,6 @@ import {
 } from "./protocol";
 
 const KEYCHAIN_SERVICE = "MediaLit Desktop";
-const DEFAULT_ENDPOINT = "https://api.medialit.cloud";
 const MAX_ACTIVITY = 20;
 
 const dataDir = argValue("--data-dir");
@@ -251,7 +251,7 @@ async function handle(command: Command): Promise<unknown> {
             return null;
         case "signIn": {
             const endpoint = normalizeEndpoint(
-                command.endpoint || settings.endpoint,
+                command.endpoint || DEFAULT_ENDPOINT,
             );
             busy = "Waiting for you to sign in in your browser…";
             publish();
