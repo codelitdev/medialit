@@ -253,6 +253,9 @@ function sourceOf(item: UploadItem): Blob | object {
     return file;
 }
 
+/** What tus says when the phone won't open the file for it. */
+const UNREADABLE = /cannot fetch `file\.uri` as Blob/;
+
 /** The message to show, and whether a retry can continue the same upload. */
 function describe(error: unknown): { error: string; keepSignature: boolean } {
     if (error instanceof SignedOutError) {
@@ -260,6 +263,14 @@ function describe(error: unknown): { error: string; keepSignature: boolean } {
     }
     const status = statusOf(error);
     const message = error instanceof Error ? error.message : String(error);
+    if (UNREADABLE.test(message)) {
+        // A file chosen with Files is read in place, through a permission
+        // Android ends when the app restarts.
+        return {
+            error: "MediaLit can no longer open this file. Remove it and choose it again.",
+            keepSignature: false,
+        };
+    }
     if (status === 409) {
         return {
             error: "A file with this name is already in MediaLit",

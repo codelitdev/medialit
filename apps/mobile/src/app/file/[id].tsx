@@ -36,7 +36,10 @@ export default function FileScreen() {
     const { markTrashed } = useSession();
     const [details, setDetails] = useState<FileDetails | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const entry = details ?? rememberedFile(id);
+    // The listing knows when the file was uploaded; the file's own response
+    // doesn't, so the two are combined.
+    const listed = rememberedFile(id);
+    const entry = details ? { ...listed, ...details } : listed;
     const url = details?.file;
 
     useEffect(() => {
@@ -189,7 +192,11 @@ export default function FileScreen() {
                         <Row label="Type" value={entry.mimeType} />
                         <Row
                             label="Uploaded"
-                            value={formatDate(entry.createdAt)}
+                            value={
+                                entry.createdAt
+                                    ? formatDate(entry.createdAt)
+                                    : "–"
+                            }
                         />
                         <Row
                             label="Access"

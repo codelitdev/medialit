@@ -102,8 +102,10 @@ export interface FileEntry {
     createdAt: string;
 }
 
-/** One file with its own URL, which for a private file is temporary. */
-export interface FileDetails extends FileEntry {
+/** One file with its own URL, which for a private file is temporary. The
+ * API leaves out `createdAt` here; the listing has it. */
+export interface FileDetails extends Omit<FileEntry, "createdAt"> {
+    createdAt?: string;
     file?: string;
     processing?: { status: "pending" | "processing" | "ready" | "failed" };
 }
