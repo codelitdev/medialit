@@ -1,5 +1,11 @@
 # @medialit/desktop
 
+## 0.1.4
+
+### Patch Changes
+
+- f025187: Signing in goes to MediaLit (api.medialit.cloud) by default, not to a server saved earlier. To use your own server, choose "Use your own server" and enter its address. An empty box no longer falls back to the saved server.
+
 ## 0.1.3
 
 ### Patch Changes
