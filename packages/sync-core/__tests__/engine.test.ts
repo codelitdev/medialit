@@ -464,6 +464,91 @@ describe("paths", () => {
     });
 });
 
+describe("names on case-insensitive, normalizing file systems", () => {
+    // Older Mac volumes (HFS+) store names decomposed: "e" + U+0301.
+    const composed = "Café.txt";
+    const decomposed = composed.normalize("NFD");
+
+    test("a decomposed local name matches the server's composed name", async () => {
+        expect(decomposed).not.toBe(composed);
+        await write(decomposed, "menu");
+        const m = remote.put(composed, "menu");
+        remote.calls = [];
+        await engine.syncOnce();
+        expect(remote.calls.filter((c) => !c.startsWith("changes"))).toEqual(
+            [],
+        );
+
+        await write(decomposed, "new menu");
+        await engine.syncOnce();
+        expect(remote.live()).toHaveLength(1);
+        expect(remote.media.get(m.mediaId)!.sha256).toBe(hash("new menu"));
+        expect(await listLocal()).toEqual([decomposed]);
+    });
+
+    test("a new decomposed local name is uploaded composed", async () => {
+        await write(`Résumés/${decomposed}`, "x");
+        await engine.syncOnce();
+        const [m] = remote.live();
+        expect(m.group).toBe("/Résumés");
+        expect(m.name).toBe(composed);
+    });
+
+    test("a decomposed server name does not duplicate a local file", async () => {
+        await write(composed, "same");
+        remote.put(decomposed, "same");
+        await engine.syncOnce();
+        expect(await listLocal()).toEqual([composed]);
+        expect(remote.live()).toHaveLength(1);
+    });
+
+    test("two server files that differ only in case are reported, not merged", async () => {
+        const first = remote.putWithoutUniquePath("Report.pdf", "first");
+        const second = remote.putWithoutUniquePath("report.pdf", "second");
+        const lists: string[][] = [];
+        engine.on("issues", (list) =>
+            lists.push(list.map((i) => `${i.path}: ${i.message}`)),
+        );
+
+        await engine.syncOnce();
+        remote.calls = [];
+        await engine.syncOnce();
+
+        // One copy here, the one MediaLit had first; the other is named.
+        expect(await listLocal()).toEqual(["Report.pdf"]);
+        expect(await read("Report.pdf")).toBe("first");
+        for (const list of lists) {
+            expect(list).toEqual([
+                `report.pdf: Another file in MediaLit has this path (${first.mediaId}); only that one is synced`,
+            ]);
+        }
+        // Neither file in MediaLit was touched.
+        expect(remote.calls.filter((c) => !c.startsWith("changes"))).toEqual(
+            [],
+        );
+        expect(remote.media.get(first.mediaId)!.sha256).toBe(hash("first"));
+        expect(remote.media.get(second.mediaId)!.sha256).toBe(hash("second"));
+        expect(remote.live()).toHaveLength(2);
+    });
+
+    test("a later server file that differs only in case does not replace a synced one", async () => {
+        await write("notes.txt", "mine");
+        await engine.syncOnce();
+        const synced = remote.byPath("notes.txt")!.mediaId;
+        const other = remote.putWithoutUniquePath("NOTES.txt", "theirs");
+        const issues: string[] = [];
+        engine.on("issue", (i) => issues.push(i.path));
+
+        await engine.syncOnce();
+
+        expect(await listLocal()).toEqual(["notes.txt"]);
+        expect(await read("notes.txt")).toBe("mine");
+        expect(issues).toEqual(["NOTES.txt"]);
+        expect(remote.media.get(synced)!.sha256).toBe(hash("mine"));
+        expect(remote.media.get(other.mediaId)!.sha256).toBe(hash("theirs"));
+    });
+});
+
 describe("scheduling", () => {
     test("waits between rounds while a file is still being written", async () => {
         await engine.stop();
