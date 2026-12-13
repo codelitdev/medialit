@@ -110,24 +110,10 @@ export default function FileScreen() {
                         onPress: shareLink,
                     },
                     {
-                        kind: "menu",
-                        label: "More",
-                        icon: "more",
-                        title: entry?.originalFileName,
-                        items: [
-                            {
-                                label: "Open in browser",
-                                icon: "open",
-                                disabled: !url,
-                                onPress: open,
-                            },
-                            {
-                                label: "Move to Trash",
-                                icon: "trash",
-                                destructive: true,
-                                onPress: trash,
-                            },
-                        ],
+                        kind: "button",
+                        label: "Move to Trash",
+                        icon: "trash",
+                        onPress: trash,
                     },
                 ]}
             />
@@ -175,7 +161,7 @@ export default function FileScreen() {
                         />
                         {url && (
                             <Button
-                                label="Open in browser"
+                                label="Open"
                                 icon="external-link"
                                 variant="secondary"
                                 onPress={open}
