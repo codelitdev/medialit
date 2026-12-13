@@ -1,7 +1,7 @@
 /** The Material bottom sheet exists only on Android (NativeSheet.android.tsx). */
 import type { ReactElement } from "react";
 
-export const hasNativeSheet = false;
+export { hasNativeSheet } from "./nativeSheetViews";
 
 export function NativeSheet(_props: {
     onClose: () => void;
