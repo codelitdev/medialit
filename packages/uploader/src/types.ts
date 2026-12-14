@@ -1,3 +1,5 @@
+import type { UrlStorage } from "tus-js-client";
+
 export type Access = "public" | "private";
 
 /**
@@ -87,6 +89,18 @@ export interface UploadFileOptions extends SignatureOptions {
     stallTimeoutMs?: number;
     /** Resume an interrupted upload of the same file. Defaults to `true`. */
     resume?: boolean;
+    /** Where unfinished uploads are remembered, so `resume` can find them:
+     * a tus-js-client `UrlStorage`. Defaults to `localStorage` in the
+     * browser. Pass one in React Native, which has no `localStorage`, to
+     * resume after the app restarts. */
+    urlStorage?: UrlStorage;
+    /** The key an upload is remembered under in `urlStorage`: a
+     * tus-js-client `fingerprint`. The default suits browser files and, in
+     * React Native, `{ uri, name, size }` file objects. */
+    fingerprint?: (
+        file: UploadSource,
+        options: unknown,
+    ) => Promise<string | null>;
     signal?: AbortSignal;
     onProgress?: (progress: UploadProgress) => void;
 }

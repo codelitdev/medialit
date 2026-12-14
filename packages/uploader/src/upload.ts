@@ -120,8 +120,23 @@ export async function uploadFile(
             onChunkComplete: () => moved(),
             chunkSize: options.chunkSize || DEFAULT_CHUNK_SIZE,
             removeFingerprintOnSuccess: true,
-            onProgress: (bytesUploaded, bytesTotal) => {
+            ...(options.urlStorage ? { urlStorage: options.urlStorage } : {}),
+            ...(options.fingerprint
+                ? {
+                      fingerprint: options.fingerprint as NonNullable<
+                          UploadOptions["fingerprint"]
+                      >,
+                  }
+                : {}),
+            onProgress: (bytesSent, bytesTotal) => {
                 moved();
+                // React Native on Android counts a request that OkHttp
+                // resends (after a dropped connection) twice, so its
+                // progress can pass the file size. The upload itself is
+                // fine: tus resumes from the offset the server reports.
+                const bytesUploaded = bytesTotal
+                    ? Math.min(bytesSent, bytesTotal)
+                    : bytesSent;
                 options.onProgress?.({
                     bytesUploaded,
                     bytesTotal,
