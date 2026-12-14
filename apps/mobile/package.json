@@ -1,6 +1,6 @@
 {
     "name": "@medialit/mobile",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "private": true,
     "description": "MediaLit for iOS and Android: record or choose a video and upload it to a MediaLit app",
     "license": "MIT",

@@ -1,5 +1,12 @@
 # @medialit/cli
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [bc5ebed]
+    - @medialit/uploader@0.5.0
+
 ## 0.7.1
 
 ### Patch Changes

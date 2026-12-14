@@ -1,5 +1,13 @@
 # @medialit/web
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [bc5ebed]
+    - @medialit/uploader@0.5.0
+    - @medialit/react@0.4.4
+
 ## 0.7.2
 
 ### Patch Changes
