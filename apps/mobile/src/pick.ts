@@ -4,7 +4,7 @@ import * as DocumentPicker from "expo-document-picker";
 import { File as DeviceFile } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 import { Platform } from "react-native";
-import { cleanName, mimeTypeOf } from "./naming";
+import { cleanName, mimeTypeOf, pickerName } from "./naming";
 import type { UploadItem } from "./uploads";
 
 export interface Picked {
@@ -91,7 +91,10 @@ function fromMedia(asset: ImagePicker.ImagePickerAsset, folder: string) {
     return toPicked(
         {
             uri: asset.uri,
-            name: asset.fileName ?? asset.file?.name,
+            name: pickerName(
+                asset.fileName ?? asset.file?.name,
+                Platform.OS === "android",
+            ),
             size: asset.fileSize ?? asset.file?.size,
             mimeType: asset.mimeType,
             file: asset.file,

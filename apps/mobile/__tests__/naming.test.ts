@@ -7,6 +7,7 @@ import {
     mimeTypeOf,
     numberedName,
     parentFolder,
+    pickerName,
 } from "../src/naming";
 
 const at = new Date(2026, 11, 13, 14, 22, 33);
@@ -86,5 +87,22 @@ describe("folders", () => {
     test("titles a folder by its own name", () => {
         expect(folderTitle("/photos/2026")).toBe("2026");
         expect(folderTitle("/")).toBe("All files");
+    });
+});
+
+describe("pickerName", () => {
+    test("drops the media-store number Android's photo picker gives", () => {
+        expect(pickerName("1000000020.mp4", true)).toBeNull();
+        expect(
+            cleanName(pickerName("1000000020.mp4", true), "video/mp4", at),
+        ).toBe("Video 2026-12-13 14.22.33.mp4");
+    });
+
+    test("keeps real names, and numbered names on other platforms", () => {
+        expect(pickerName("IMG_20261213_142233.jpg", true)).toBe(
+            "IMG_20261213_142233.jpg",
+        );
+        expect(pickerName("20241231.jpg", false)).toBe("20241231.jpg");
+        expect(pickerName(undefined, true)).toBeUndefined();
     });
 });

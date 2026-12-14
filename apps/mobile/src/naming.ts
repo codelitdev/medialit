@@ -104,6 +104,22 @@ function fallbackName(mimeType: string | null | undefined, date: Date): string {
     return `${kind} ${day} ${time}`;
 }
 
+/**
+ * Android's photo picker hides a file's real name and gives its number in
+ * the phone's media store instead, such as `1000000020.mp4`. That says
+ * nothing to a person, so such a name counts as no name and the file is
+ * named from the date instead.
+ */
+export function pickerName(
+    fileName: string | null | undefined,
+    android: boolean,
+): string | null | undefined {
+    if (android && fileName && /^\d+\.[A-Za-z0-9]+$/.test(fileName)) {
+        return null;
+    }
+    return fileName;
+}
+
 /** `IMG_1234.jpg` as copy `n`: `IMG_1234 (n).jpg`. */
 export function numberedName(fileName: string, n: number): string {
     const ext = extensionOf(fileName);
