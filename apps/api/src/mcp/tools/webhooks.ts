@@ -80,6 +80,7 @@ export const webhookTools = (): MedialitMcpTool[] => [
         name: "create_webhook",
         title: "Create webhook",
         risk: "write",
+        annotations: { openWorldHint: true },
         description:
             "Adds a webhook endpoint to the connected app and returns it with its signing secret. In production the URL must use https, and it may not point at a private or internal address.",
         inputSchema: z.object({
@@ -104,6 +105,7 @@ export const webhookTools = (): MedialitMcpTool[] => [
         name: "update_webhook",
         title: "Update webhook",
         risk: "write",
+        annotations: { openWorldHint: true },
         description:
             "Changes a webhook endpoint's URL, events or enabled flag, or rotates its signing secret (rotateSecret: true). Omitted fields keep their values. Only a rotation returns the secret: the new one, which receivers must switch to.",
         inputSchema: z.object({

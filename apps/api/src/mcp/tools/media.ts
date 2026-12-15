@@ -280,7 +280,7 @@ export const mediaTools = (): MedialitMcpTool[] => [
             mediaId: z.string().describe("ID of the media item to restore"),
         }),
         outputSchema: mediaSchema,
-        annotations: { idempotentHint: false },
+        annotations: { idempotentHint: false, openWorldHint: true },
         async handler({ context, args }) {
             try {
                 await restoreMedia({
@@ -446,9 +446,9 @@ export const mediaTools = (): MedialitMcpTool[] => [
     medialitTool({
         name: "update_media",
         title: "Update media",
-        risk: "write",
+        risk: "destructive",
         description:
-            "Moves, renames or re-captions a sealed media item. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path, so a move to a path another file has fails with conflict. The new name must keep the file's extension.",
+            "Moves, renames or re-captions a sealed media item. Confirm the changes with the user before overwriting existing metadata. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path, so a move to a path another file has fails with conflict. The new name must keep the file's extension.",
         inputSchema: z.object({
             mediaId: z.string().describe("ID of the media item to update"),
             group: z
