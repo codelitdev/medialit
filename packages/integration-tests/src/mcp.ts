@@ -402,7 +402,8 @@ export async function runMcpIntegrationTests(
                 assert(Array.isArray(result.endpoints));
                 return result.endpoints.map((item) => object(item));
             },
-            update: (id, input) => call("update_webhook", { ...input, id }),
+            update: (id, input) =>
+                call("update_webhook", { ...input, id, confirm: true }),
             remove: async (id) => {
                 const unconfirmed = await client.callToolResult(
                     "delete_webhook",
