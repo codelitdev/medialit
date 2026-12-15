@@ -667,7 +667,7 @@ If your server reaches MediaLit on a different URL than browsers do, for example
   Back up the database before upgrading. Migrations can't be rolled back, and the hashed API keys migration removes plaintext keys for good.
 </Callout>
 
-Each version's steps are in the Upgrades section, starting with [v0.8.x to v0.9.0](/docs/upgrade-from-v0-8-x-to-v0-9-0). Follow the guide for every version you pass.
+Each version's steps are in the Upgrades section, starting with [v0.9.x to v0.10.0](/docs/upgrade-from-v0-9-x-to-v0-10-0). Follow the guide for every version you pass.
 
 ## Monitor your server
 
