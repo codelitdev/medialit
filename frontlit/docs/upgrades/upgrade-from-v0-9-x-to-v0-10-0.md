@@ -44,7 +44,13 @@ With the bundled PostgreSQL service:
 docker compose exec -T postgres pg_dump -U medialit medialit > medialit-before-0.10.0.sql
 ```
 
-If you run your own PostgreSQL, it must be version 13 or later with a `UTF8` database, because one of the migrations uses Unicode normalization.
+With your own PostgreSQL, use a `pg_dump` at least as new as the server:
+
+```sh
+pg_dump "$DATABASE_URL" -Fc -f medialit-before-0.10.0.dump
+```
+
+Your own PostgreSQL must also be version 13 or later with a `UTF8` database, because one of the migrations uses Unicode normalization.
 
 ## 3. Choose the new settings
 
@@ -69,6 +75,12 @@ The worker then starts computing hashes, at most 500 files every 5 minutes. If y
 
 ```sh
 docker compose exec postgres psql -U medialit medialit -c "SELECT count(*) FROM media WHERE uploaded AND sha256 IS NULL"
+```
+
+The count stops at the number of files that can't be read, so it may not reach 0. A `media.hash` job that fails with `NoSuchKey` means the file was already missing from your storage before the upgrade. Nothing else is affected, and you can leave it. Many missing files can also send the `jobs_failure_spike` alert. To see whether any jobs failed, and why:
+
+```sh
+docker compose exec medialit-worker bun apps/api/scripts/jobs.ts list --status failed --type media.hash
 ```
 
 ## 5. Remove the files of deleted apps
