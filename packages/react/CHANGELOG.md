@@ -1,5 +1,26 @@
 # @medialit/react
 
+## 0.4.4
+
+### Patch Changes
+
+- Updated dependencies [bc5ebed]
+    - @medialit/uploader@0.5.0
+
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [5836407]
+    - @medialit/uploader@0.4.2
+
+## 0.4.2
+
+### Patch Changes
+
+- Updated dependencies [8cc804f]
+    - @medialit/uploader@0.4.1
+
 ## 0.4.1
 
 ### Patch Changes

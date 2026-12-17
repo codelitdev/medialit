@@ -7,13 +7,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
     CircleAlert,
-    createElement,
     File,
     FileAudio,
     FileImage,
     FileText,
     FileVideo,
     Folder,
+    FolderSync,
     Globe,
     type IconNode,
     Pause,
@@ -21,8 +21,10 @@ import {
     Settings,
 } from "lucide";
 import type { DesktopState } from "../sidecar/protocol";
-import { describeStatus } from "./format";
+import { followSystemTheme, icon, setBadge, statusBadge } from "./dom";
 import { activityRow, type FileKind, timeAgo } from "./panel-format";
+
+followSystemTheme();
 
 const ICONS: Record<FileKind, IconNode> = {
     image: FileImage,
@@ -39,14 +41,6 @@ const statusLine = document.getElementById("status")!;
 const account = document.getElementById("account")!;
 const settingsButton = document.getElementById("settings")!;
 let state: DesktopState | null = null;
-
-function icon(node: IconNode, size = 18): SVGElement {
-    return createElement(node, {
-        width: size,
-        height: size,
-        "aria-hidden": "true",
-    });
-}
 
 /** Runs a shell command, then hides the panel, as clicking away would. */
 async function act(command: string, args?: Record<string, unknown>) {
@@ -73,9 +67,10 @@ function button(
     disabled = false,
 ): HTMLButtonElement {
     const b = document.createElement("button");
+    b.type = "button";
     b.className = "panel-action";
     b.disabled = disabled;
-    b.append(icon(node, 20), label);
+    b.append(icon(node, 18), label);
     b.addEventListener("click", onClick);
     return b;
 }
@@ -85,15 +80,19 @@ function renderList(): void {
     if (!s.account || !s.settings.localFolder || !s.settings.firstSyncDone) {
         const setup = document.createElement("div");
         setup.className = "panel-empty";
+        const glyph = document.createElement("span");
+        glyph.className = "panel-empty__icon";
+        glyph.append(icon(FolderSync, 22));
         const text = document.createElement("p");
         text.textContent = s.account
             ? "Choose a folder to keep in sync with MediaLit."
-            : "Sign in to keep a folder in sync with MediaLit.";
+            : "Sign in to keep a folder on this computer in sync with MediaLit.";
         const go = document.createElement("button");
-        go.className = "primary";
+        go.type = "button";
+        go.className = "cl-btn cl-btn--md cl-btn--primary";
         go.textContent = s.account ? "Choose a folder" : "Sign in";
         go.addEventListener("click", () => act("show_settings_window"));
-        setup.append(text, go);
+        setup.append(glyph, text, go);
         list.replaceChildren(setup);
         return;
     }
@@ -101,9 +100,10 @@ function renderList(): void {
     const rows: HTMLElement[] = [];
     if (s.issues.length) {
         const issue = document.createElement("button");
+        issue.type = "button";
         issue.className = "panel-issue";
         issue.append(
-            icon(CircleAlert),
+            icon(CircleAlert, 16),
             `${s.issues.length} ${s.issues.length === 1 ? "file" : "files"} could not be synced`,
         );
         issue.addEventListener("click", () => act("show_settings_window"));
@@ -115,7 +115,7 @@ function renderList(): void {
         entry.className = "panel-item";
 
         const name = document.createElement(row.present ? "button" : "span");
-        name.className = "panel-name";
+        name.className = "panel-name row__name";
         name.textContent = row.name;
         name.title = row.present ? "Show in folder" : row.name;
         if (row.present) {
@@ -133,29 +133,30 @@ function renderList(): void {
         );
 
         const detail = document.createElement("span");
-        detail.className = "panel-detail";
-        detail.append(`${row.verb} `, folder);
-
-        const when = document.createElement("span");
-        when.className = "panel-when";
-        when.textContent = timeAgo(item.at);
+        detail.className = "row__detail";
+        detail.append(`${row.verb} `, folder, ` · ${timeAgo(item.at)}`);
 
         const text = document.createElement("div");
-        text.className = "panel-text";
-        text.append(name, detail, when);
+        text.className = "row__text";
+        text.append(name, detail);
 
         const glyph = document.createElement("span");
-        glyph.className = `panel-icon kind-${row.kind}`;
-        glyph.append(icon(ICONS[row.kind], 22));
+        glyph.className = `row__icon kind-${row.kind}`;
+        glyph.append(icon(ICONS[row.kind], 18));
 
         entry.append(glyph, text);
         rows.push(entry);
     }
     if (!s.activity.length) {
-        const empty = document.createElement("p");
+        const empty = document.createElement("div");
         empty.className = "panel-empty";
-        empty.textContent =
+        const glyph = document.createElement("span");
+        glyph.className = "panel-empty__icon";
+        glyph.append(icon(FolderSync, 22));
+        const text = document.createElement("p");
+        text.textContent =
             "Files you add, change or delete will show up here as they sync.";
+        empty.append(glyph, text);
         rows.push(empty);
     }
     list.replaceChildren(...rows);
@@ -163,10 +164,12 @@ function renderList(): void {
 
 function render(): void {
     if (!state) return;
-    const { text, tone } = describeStatus(state);
-    statusLine.textContent = text;
-    statusLine.dataset.tone = tone;
-    account.textContent = state.account?.email ?? "";
+    const { text, tone } = statusBadge(state);
+    setBadge(statusLine, text, tone);
+    account.textContent = state.account
+        ? (state.account.email ??
+          `Signed in to ${new URL(state.account.endpoint).host}`)
+        : "";
     renderList();
 
     const ready = Boolean(
@@ -202,7 +205,7 @@ function render(): void {
     );
 }
 
-settingsButton.append(icon(Settings));
+settingsButton.append(icon(Settings, 18));
 settingsButton.addEventListener("click", () => act("show_settings_window"));
 document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") void invoke("hide_panel");

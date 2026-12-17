@@ -8,8 +8,10 @@
  *   medialit-sync --data-dir <app data folder>
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import {
+    accountEmail,
     freshCredentials,
     keychainStore,
     normalizeEndpoint,
@@ -26,6 +28,7 @@ import {
     type SyncStatus,
 } from "@medialit/sync-core";
 import {
+    DEFAULT_ENDPOINT,
     PROTOCOL_VERSION,
     type Account,
     type Command,
@@ -35,7 +38,6 @@ import {
 } from "./protocol";
 
 const KEYCHAIN_SERVICE = "MediaLit Desktop";
-const DEFAULT_ENDPOINT = "https://api.medialit.cloud";
 const MAX_ACTIVITY = 20;
 
 const dataDir = argValue("--data-dir");
@@ -100,8 +102,13 @@ async function loadSettings(): Promise<Settings> {
         ignore: [],
         paused: false,
         firstSyncDone: false,
+        // Apps started from the Finder or at login on macOS have neither
+        // variable; the host name there ends in ".local".
         deviceName:
-            process.env.COMPUTERNAME || process.env.HOSTNAME || "This computer",
+            process.env.COMPUTERNAME ||
+            process.env.HOSTNAME ||
+            hostname().replace(/\.local$/, "") ||
+            "This computer",
     };
     try {
         return {
@@ -139,6 +146,16 @@ async function loadAccount(): Promise<void> {
                   dashboardUrl: dashboardFor(endpoint),
               }
             : null;
+    if (account && !account.email) void fillEmail(account);
+}
+
+/** Some sign-ins don't carry the email: ask the server, for display only. */
+async function fillEmail(target: Account): Promise<void> {
+    const email = await accountEmail(store, target.endpoint);
+    if (email && account === target) {
+        account = { ...target, email };
+        publish();
+    }
 }
 
 /** The web app for an API: api.example.com → app.example.com. */
@@ -240,7 +257,7 @@ async function handle(command: Command): Promise<unknown> {
             return null;
         case "signIn": {
             const endpoint = normalizeEndpoint(
-                command.endpoint || settings.endpoint,
+                command.endpoint || DEFAULT_ENDPOINT,
             );
             busy = "Waiting for you to sign in in your browser…";
             publish();

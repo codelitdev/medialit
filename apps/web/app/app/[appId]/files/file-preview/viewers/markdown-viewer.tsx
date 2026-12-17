@@ -4,7 +4,7 @@ import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { ViewerProps } from ".";
 import { useFileText } from "./use-file-text";
-import { ViewerLoading, ViewerMessage } from "./viewer-states";
+import { textFileState } from "./text-file-states";
 
 /* Raw HTML in the file is shown as text, never run, and react-markdown drops
    unsafe link schemes. Links leave the dashboard in a new tab. */
@@ -26,26 +26,8 @@ const components: Components = {
 export default function MarkdownViewer({ media, appId }: ViewerProps) {
     const file = useFileText(appId, media.mediaId);
 
-    if (file.status === "loading") return <ViewerLoading />;
-    if (file.status === "tooLarge") {
-        return (
-            <ViewerMessage
-                title="Too large to preview"
-                description="Files over 2 MB can’t be shown here. Copy the link to open it instead."
-            />
-        );
-    }
-    if (file.status === "error") {
-        return (
-            <ViewerMessage
-                title="Couldn’t load this file"
-                onRetry={file.retry}
-            />
-        );
-    }
-    if (!file.text.trim()) {
-        return <ViewerMessage title="This file is empty" />;
-    }
+    const state = textFileState(file);
+    if (state || file.status !== "ready") return state;
 
     return (
         <div

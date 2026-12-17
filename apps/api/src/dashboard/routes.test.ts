@@ -662,6 +662,16 @@ describe("dashboard routes: native previews", () => {
             mimeType: "text/plain",
             size: 5,
         });
+        await addMedia(owner, docsApp, {
+            mediaId: "sales-csv",
+            mimeType: "text/csv",
+            size: 12,
+        });
+        await addMedia(owner, docsApp, {
+            mediaId: "archive-zip",
+            mimeType: "application/zip",
+            size: 5,
+        });
     });
 
     test("names the native viewer for each file in the list", async () => {
@@ -679,7 +689,9 @@ describe("dashboard routes: native previews", () => {
         assert.deepEqual(previews, {
             "readme-md": "markdown",
             "huge-md": "markdown",
-            "notes-txt": null,
+            "notes-txt": "text",
+            "sales-csv": "csv",
+            "archive-zip": null,
         });
     });
 
@@ -709,7 +721,7 @@ describe("dashboard routes: native previews", () => {
     test("refuses files without a text preview, too large or missing", async () => {
         const unsupported = await call(
             "GET",
-            `/api/apps/${docsApp.appId}/media/notes-txt/content`,
+            `/api/apps/${docsApp.appId}/media/archive-zip/content`,
         );
         assert.equal(unsupported.status, 415);
         const tooLarge = await call(

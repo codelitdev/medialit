@@ -12,6 +12,10 @@ import type {
 
 export const PROTOCOL_VERSION = 1;
 
+/** MediaLit's own service, where signing in goes unless the user enters
+ * the address of a server they run. */
+export const DEFAULT_ENDPOINT = "https://api.medialit.cloud";
+
 export interface Settings {
     /** The MediaLit API. */
     endpoint: string;

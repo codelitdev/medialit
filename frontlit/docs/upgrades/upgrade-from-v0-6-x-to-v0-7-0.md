@@ -2,7 +2,7 @@
 title: "Upgrade from v0.6.x to v0.7.0"
 description: "Move a self-hosted MediaLit installation to uploads that stream straight to your bucket"
 slug: upgrade-from-v0-6-x-to-v0-7-0
-nav_order: 30
+nav_order: 40
 ---
 
 MediaLit v0.7.0 streams uploads from the client straight into your private bucket as S3 multipart uploads, instead of writing them to the server's disk first. Big uploads no longer need disk space on the server, and a resumable upload can continue on any API instance.

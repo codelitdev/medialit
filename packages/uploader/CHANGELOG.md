@@ -1,5 +1,25 @@
 # @medialit/uploader
 
+## 0.5.0
+
+### Minor Changes
+
+- bc5ebed: Add `urlStorage` and `fingerprint` options, so React Native apps, which have no `localStorage`, can resume an interrupted upload after a restart.
+
+    `onProgress` no longer reports more bytes than the file holds. React Native on Android counted a request resent after a dropped connection twice, so progress could pass 100%.
+
+## 0.4.2
+
+### Patch Changes
+
+- 5836407: An upload no longer waits forever on a connection that hangs without closing. `uploadFile` fails like a lost connection when nothing has moved for 2 minutes (the new `stallTimeoutMs` option; 0 turns it off), and the sync engine gives up on an API request after 2 minutes, so syncing reports "offline" and tries again instead of stalling until the app restarts.
+
+## 0.4.1
+
+### Patch Changes
+
+- 8cc804f: Files in a folder group, one starting with `/` such as `/photos`, now always keep a unique path: an upload or a move there fails with 409 when another file in the app is at the same path, ignoring case, whether or not it asks for `uniquePath`. Groups that don't start with `/`, such as `avatars` or a domain name, are labels and work as before, so their files may share a name. A migration gives a unique path to the files already in folder groups when no other file shares their path. The web app uploads into the folder you are browsing.
+
 ## 0.4.0
 
 ### Minor Changes

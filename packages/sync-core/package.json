@@ -1,6 +1,6 @@
 {
     "name": "@medialit/sync-core",
-    "version": "0.1.1",
+    "version": "0.1.4",
     "private": true,
     "description": "Two-way sync of a local folder with a MediaLit app, shared by the desktop clients and the CLI",
     "type": "module",
@@ -11,7 +11,7 @@
         ".": "./src/index.ts"
     },
     "scripts": {
-        "test": "bun test ./__tests__",
+        "test": "bun --filter @medialit/uploader build && bun test ./__tests__",
         "test:integration": "bun --filter @medialit/uploader build && bun test ./__integration__ --timeout 120000",
         "typecheck": "tsc --noEmit"
     },

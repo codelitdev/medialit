@@ -402,7 +402,8 @@ export async function runMcpIntegrationTests(
                 assert(Array.isArray(result.endpoints));
                 return result.endpoints.map((item) => object(item));
             },
-            update: (id, input) => call("update_webhook", { ...input, id }),
+            update: (id, input) =>
+                call("update_webhook", { ...input, id, confirm: true }),
             remove: async (id) => {
                 const unconfirmed = await client.callToolResult(
                     "delete_webhook",
@@ -920,6 +921,7 @@ export async function runMcpIntegrationTests(
         assert.equal(
             versionError(
                 await client.callToolResult("update_media", {
+                    confirm: true,
                     mediaId: swapId,
                     caption: "x",
                     ifVersion: 1,
@@ -941,7 +943,13 @@ export async function runMcpIntegrationTests(
             "PASS upload_media, update_media and delete_media refuse a stale version",
         );
 
+        const unconfirmedMove = await client.callToolResult("update_media", {
+            mediaId: swapId,
+            caption: "unconfirmed",
+        });
+        assert.equal(unconfirmedMove.isError, true);
         const moved = await client.callTool("update_media", {
+            confirm: true,
             mediaId: swapId,
             group: `${swapFolder}/Moved`,
             name: "Renamed.png",
@@ -956,6 +964,7 @@ export async function runMcpIntegrationTests(
         assert.deepEqual(
             toolErrorOf(
                 await client.callToolResult("update_media", {
+                    confirm: true,
                     mediaId: swapId,
                     name: "Renamed.jpg",
                 }),
@@ -965,6 +974,7 @@ export async function runMcpIntegrationTests(
         assert.deepEqual(
             toolErrorOf(
                 await client.callToolResult("update_media", {
+                    confirm: true,
                     mediaId: swapId,
                 }),
             ),
@@ -973,6 +983,7 @@ export async function runMcpIntegrationTests(
         assert.equal(
             toolErrorOf(
                 await client.callToolResult("update_media", {
+                    confirm: true,
                     mediaId: "missing-media",
                     caption: "x",
                 }),

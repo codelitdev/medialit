@@ -1,0 +1,27 @@
+/* CodeLit's two families, bundled with the app (SIL Open Font License, from
+   Fontsource) so they work offline and under the app's content security
+   policy. The design system names them in --font-sans and --font-mono. */
+
+@font-face {
+    font-family: "Hanken Grotesk";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 100 900;
+    src: url("fonts/hanken-grotesk.woff2") format("woff2-variations");
+}
+
+@font-face {
+    font-family: "Spline Sans Mono";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 400;
+    src: url("fonts/spline-sans-mono-400.woff2") format("woff2");
+}
+
+@font-face {
+    font-family: "Spline Sans Mono";
+    font-style: normal;
+    font-display: swap;
+    font-weight: 500;
+    src: url("fonts/spline-sans-mono-500.woff2") format("woff2");
+}

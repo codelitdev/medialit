@@ -98,6 +98,28 @@ export class FakeRemote implements Remote {
         return this.view(m);
     }
 
+    /**
+     * Puts a file on the server without a unique path, as an upload that
+     * does not ask for one can: it may share its path, ignoring case, with
+     * another file.
+     */
+    putWithoutUniquePath(path: string, content: string): RemoteMedia {
+        const slash = path.lastIndexOf("/");
+        const bytes = new TextEncoder().encode(content);
+        const m: Stored = {
+            mediaId: `m${this.nextId++}`,
+            group: normalizeFolder(slash === -1 ? "/" : path.slice(0, slash)),
+            name: path.slice(slash + 1),
+            version: 1,
+            bytes,
+            sha256: sha(bytes),
+            seq: ++this.seq,
+            trashed: false,
+        };
+        this.media.set(m.mediaId, m);
+        return this.view(m);
+    }
+
     /** Moves a file on the server, as another device would. */
     rename(mediaId: string, path: string): void {
         const m = this.media.get(mediaId)!;

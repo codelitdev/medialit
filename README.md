@@ -174,6 +174,7 @@ MediaLit streams uploads into the private bucket as S3 multipart uploads, so the
 
 Upgrading? Follow the guide for each version you pass:
 
+- [v0.9.x to v0.10.0](https://medialit.cloud/docs/upgrade-from-v0-9-x-to-v0-10-0): folder sync, a trash for deleted files and unique paths in folders
 - [v0.8.x to v0.9.0](https://medialit.cloud/docs/upgrade-from-v0-8-x-to-v0-9-0): video posters, MP4 for the web and HLS streaming, which need a bigger worker
 - [v0.7.x to v0.8.0](https://medialit.cloud/docs/upgrade-from-v0-7-x-to-v0-8-0): a worker service runs background jobs
 - [v0.6.x to v0.7.0](https://medialit.cloud/docs/upgrade-from-v0-6-x-to-v0-7-0): uploads stream to your bucket, which needs the lifecycle rule

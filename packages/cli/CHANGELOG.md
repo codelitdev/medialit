@@ -1,5 +1,33 @@
 # @medialit/cli
 
+## 0.7.2
+
+### Patch Changes
+
+- Updated dependencies [bc5ebed]
+    - @medialit/uploader@0.5.0
+
+## 0.7.1
+
+### Patch Changes
+
+- 5836407: An upload no longer waits forever on a connection that hangs without closing. `uploadFile` fails like a lost connection when nothing has moved for 2 minutes (the new `stallTimeoutMs` option; 0 turns it off), and the sync engine gives up on an API request after 2 minutes, so syncing reports "offline" and tries again instead of stalling until the app restarts.
+- Updated dependencies [5836407]
+    - @medialit/uploader@0.4.2
+
+## 0.7.0
+
+### Minor Changes
+
+- e1b192b: Browse files by folder. `client.folders(folder)` lists the folders directly inside a folder, with how many files each holds and their size, and `client.list(page, limit, { folder, subfolders: false })` lists only the files directly in it. In the CLI, `medialit folders [folder]` shows both. Folders come from the files' groups: a file in `/photos/2026` puts `2026` inside `/photos`.
+
+### Patch Changes
+
+- Updated dependencies [8cc804f]
+- Updated dependencies [e1b192b]
+    - medialit@0.8.0
+    - @medialit/uploader@0.4.1
+
 ## 0.6.0
 
 ### Minor Changes

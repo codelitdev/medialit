@@ -1,5 +1,41 @@
 # @medialit/web
 
+## 0.7.3
+
+### Patch Changes
+
+- Updated dependencies [bc5ebed]
+    - @medialit/uploader@0.5.0
+    - @medialit/react@0.4.4
+
+## 0.7.2
+
+### Patch Changes
+
+- 65d5362: The Connect tab's desktop app card links the Mac app (`MediaLit.dmg`, for Apple silicon and Intel) next to the Windows installer, with a tip for opening it when macOS blocks an app from an unidentified developer.
+
+## 0.7.1
+
+### Patch Changes
+
+- Updated dependencies [5836407]
+    - @medialit/uploader@0.4.2
+    - @medialit/react@0.4.3
+
+## 0.7.0
+
+### Minor Changes
+
+- 15b6961: Preview more file types in the dashboard. Plain text, JSON, YAML, logs, config and source code files open in a text viewer with line numbers (JSON is indented), and CSV and TSV files open as a table. Text viewers show the file's contents as text and never run them. Files over 2 MB, and table rows past the first 1,000, aren't shown in the preview.
+
+## 0.6.1
+
+### Patch Changes
+
+- Updated dependencies [8cc804f]
+    - @medialit/uploader@0.4.1
+    - @medialit/react@0.4.2
+
 ## 0.6.0
 
 ### Minor Changes

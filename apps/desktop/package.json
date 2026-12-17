@@ -1,6 +1,6 @@
 {
     "name": "@medialit/desktop",
-    "version": "0.1.0",
+    "version": "0.2.1",
     "private": true,
     "description": "MediaLit for Windows and macOS: keeps a folder in sync with a MediaLit app, from the tray or the menu bar",
     "type": "module",
@@ -14,6 +14,8 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
+        "@fontsource-variable/hanken-grotesk": "^5.3.1",
+        "@fontsource/spline-sans-mono": "^5.3.1",
         "@medialit/auth": "workspace:*",
         "@medialit/sync-core": "workspace:*",
         "@tauri-apps/api": "^2.0.0",

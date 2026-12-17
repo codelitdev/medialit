@@ -161,7 +161,16 @@ test("an API key sent as x-medialit-apikey lists and calls tools", async () => {
     const deleteMedia = tools.find((tool) => tool.name === "delete_media")!;
     assert.equal(deleteMedia.annotations?.destructiveHint, true);
     assert.ok(deleteMedia.inputSchema.properties?.confirm);
-    for (const name of ["delete_from_trash", "empty_trash"]) {
+    for (const name of ["restore_media", "create_webhook", "update_webhook"]) {
+        const tool = tools.find((t) => t.name === name)!;
+        assert.equal(tool.annotations?.openWorldHint, true, name);
+    }
+    for (const name of [
+        "delete_from_trash",
+        "empty_trash",
+        "update_media",
+        "update_webhook",
+    ]) {
         const tool = tools.find((t) => t.name === name)!;
         assert.equal(tool.annotations?.destructiveHint, true, name);
         assert.ok(tool.inputSchema.properties?.confirm, name);
@@ -193,6 +202,13 @@ test("a destructive tool needs confirm: true", async () => {
         message: "The requested action is not permitted.",
         details: { confirmation: "required" },
     });
+
+    const rotation = await mcp.callTool({
+        name: "update_webhook",
+        arguments: { id: "wh_missing", rotateSecret: true },
+    });
+    assert.equal(rotation.isError, true);
+    assert.deepEqual(rotation.structuredContent, refused.structuredContent);
 
     const missing = await mcp.callTool({
         name: "get_media",
