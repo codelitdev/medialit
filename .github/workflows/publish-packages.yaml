@@ -1,11 +1,16 @@
 name: Publish Npm packages
 
+# Runs when there is something to version or publish: a changeset was added, or
+# the version pull request, which deletes changesets, was merged. Start it by
+# hand to retry a failed publish.
 on:
   push:
-    branches:
-      - main 
-    tags-ignore:
-      - '**'
+    branches: [main]
+    paths:
+      - ".changeset/**"
+      - "packages/**"
+      - ".github/workflows/publish-packages.yaml"
+  workflow_dispatch:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 

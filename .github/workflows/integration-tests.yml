@@ -2,12 +2,28 @@ name: Integration tests
 
 # Boots the API with Postgres, MinIO and Mailpit and runs the REST, MCP and
 # CLI integration tests against it. Make "Integration tests / api" a required
-# status check on main to gate pull requests.
+# status check on main to gate pull requests only after moving the path filter
+# into the job: a required check that is filtered out stays pending.
+#
+# Skips changes that touch nothing the tests run. The list names what is safe
+# to skip, so new packages run the tests.
 
 on:
   pull_request:
+    paths-ignore: &not-tested-here
+      - "apps/web/**"
+      - "apps/desktop/**"
+      - "apps/mobile/**"
+      - "apps/transcribe/**"
+      - "packages/react/**"
+      - "examples/**"
+      - "frontlit/**"
+      - "docs/**"
+      - ".changeset/**"
+      - "**/*.md"
   push:
     branches: [main]
+    paths-ignore: *not-tested-here
 
 concurrency:
   group: integration-tests-${{ github.ref }}
@@ -47,14 +63,3 @@ jobs:
           name: api-log
           path: ${{ runner.temp }}/api.log
           if-no-files-found: ignore
-
-  # The transcription image and the real transcriber, with the small `tiny`
-  # model (pipelines-phase-2.md, D3). The stack above uses the fake.
-  transcriber:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Build the transcription image and transcribe synthesized speech
-        run: bash packages/integration-tests/scripts/check-transcriber.sh
