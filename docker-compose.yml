@@ -118,6 +118,9 @@ services:
       # OAuth and sign-in redirects use these, so set them to the public URLs.
       - PUBLIC_API_URL=${PUBLIC_API_URL?'Public API URL is required, for example http://medialit.example.com'}
       - WEB_ORIGIN=${WEB_ORIGIN?'Web origin is required, for example http://app.medialit.example.com'}
+      # The sign-in page is on the API's host and the dashboard on its own, so
+      # the session cookie is set for their shared parent domain.
+      - AUTH_COOKIE_DOMAIN=${AUTH_COOKIE_DOMAIN?'AUTH_COOKIE_DOMAIN is required, the parent domain of SITE_ADDRESS and WEB_SITE_ADDRESS, for example medialit.example.com'}
       # SMTP server that sends sign-in codes. Without EMAIL_HOST nobody can
       # sign in to the dashboard.
       - EMAIL_HOST=${EMAIL_HOST}
@@ -189,6 +192,9 @@ services:
       # browser calls it at its public URL.
       - API_SERVER=http://medialit:8000
       - PUBLIC_API_URL=${PUBLIC_API_URL?'Public API URL is required, for example http://medialit.example.com'}
+      # Where sign-in returns to. Without it the dashboard uses the address
+      # it listens on inside the container.
+      - WEB_ORIGIN=${WEB_ORIGIN?'Web origin is required, for example http://app.medialit.example.com'}
       - SITE_NAME=${SITE_NAME:-MediaLit}
     expose:
       - 3000

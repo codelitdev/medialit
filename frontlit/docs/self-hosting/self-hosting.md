@@ -78,6 +78,7 @@ To use the [CLI](/docs/cli), run `medialit login --endpoint http://api.localtest
 2. Copy `.env.example` to `.env` and change it:
     - Set `SITE_ADDRESS`, `WEB_SITE_ADDRESS` and `S3_SITE_ADDRESS` to the three hostnames.
     - Set `PUBLIC_API_URL` and `WEB_ORIGIN` to the `https://` addresses of the API and the dashboard.
+    - Set `AUTH_COOKIE_DOMAIN` to the domain the API and dashboard hostnames share, for example `medialit.example.com`. You sign in on the API's hostname, and the dashboard reads the same session.
     - Delete the `NODE_ENV` line.
     - Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 48`, and generate `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY`, the RustFS credentials, for example with `openssl rand -hex 24`.
     - Set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` and `EMAIL_FROM` to your SMTP server, and remove the `mailpit` service from `docker-compose.yml`.

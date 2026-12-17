@@ -16,6 +16,7 @@ This guide is only for the bundled storage. If `docker-compose.yml` points Media
 - **The storage service is `storage`**, from the `rustfs/rustfs` image. A one-off `storage-init` service creates the `medialit` and `medialit-public` buckets, makes the public one readable by anyone, and sets a CORS rule on both so that HLS plays in every browser.
 - **The credentials are `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY`** in `.env`, in place of `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`.
 - **Files live in the `medialit-storage-data` volume.**
+- **`AUTH_COOKIE_DOMAIN` is required** in `.env`, and the dashboard now gets `WEB_ORIGIN`, so signing in to the dashboard works.
 - **Caddy forwards `S3_SITE_ADDRESS` to `storage`.** File links keep their addresses, so links you saved keep working once the files are copied.
 
 ## 1. Back up the database
@@ -38,7 +39,9 @@ This keeps the volumes, your files included. Do not add `-v`.
 
 Replace `docker-compose.yml` and `Caddyfile` with the ones from the [MediaLit repository](https://github.com/codelitdev/medialit). Copy any changes you made to the old files, such as removing `mailpit` or `https://` storage URLs.
 
-In `.env`, rename `MINIO_ROOT_USER` to `STORAGE_ACCESS_KEY` and `MINIO_ROOT_PASSWORD` to `STORAGE_SECRET_KEY`. Keeping the values is fine. The copy in step 5 needs both pairs in the shell:
+In `.env`, add `AUTH_COOKIE_DOMAIN`, the domain your API and dashboard hostnames share, for example `medialit.example.com`. Older copies of `docker-compose.yml` didn't pass it, so signing in to the dashboard went back to the sign-in page.
+
+Then rename `MINIO_ROOT_USER` to `STORAGE_ACCESS_KEY` and `MINIO_ROOT_PASSWORD` to `STORAGE_SECRET_KEY`. Keeping the values is fine. The copy in step 5 needs both pairs in the shell:
 
 ```sh
 export OLD_USER='the old MINIO_ROOT_USER'
