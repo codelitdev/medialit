@@ -1,5 +1,5 @@
 /**
- * The trash (issue #320), against real Postgres and MinIO.
+ * The trash (issue #320), against real Postgres and S3 storage.
  */
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
@@ -49,7 +49,7 @@ const skip = !testPostgresUrl
     ? "set JOBS_TEST_DATABASE_URL to run against real Postgres"
     : process.env.CLOUD_ENDPOINT && process.env.CLOUD_BUCKET_NAME
       ? false
-      : "set CLOUD_ENDPOINT and the bucket names to run against MinIO";
+      : "set CLOUD_ENDPOINT and the bucket names to run against S3 storage";
 
 let pgTest: TestPostgres;
 let db: AppDb;

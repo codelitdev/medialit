@@ -450,16 +450,16 @@ describe("derivatives (Postgres)", { skip }, () => {
     });
 });
 
-// Needs the stack's MinIO too: `bun run test:integration:stack` exports
+// Needs the stack's S3 storage too: `bun run test:integration:stack` exports
 // CLOUD_ENDPOINT and the bucket names before it runs these tests.
 const skipStorage =
     skip ||
     (process.env.CLOUD_ENDPOINT && process.env.CLOUD_BUCKET_NAME
         ? false
-        : "set CLOUD_ENDPOINT and the bucket names to run against MinIO");
+        : "set CLOUD_ENDPOINT and the bucket names to run against S3 storage");
 
 describe(
-    "derivatives in storage (Postgres and MinIO)",
+    "derivatives in storage (Postgres and S3 storage)",
     { skip: skipStorage },
     () => {
         const exists = async (key: string, bucket: string) => {

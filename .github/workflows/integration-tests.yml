@@ -1,6 +1,6 @@
 name: Integration tests
 
-# Boots the API with Postgres, MinIO and Mailpit and runs the REST, MCP and
+# Boots the API with Postgres, RustFS and Mailpit and runs the REST, MCP and
 # CLI integration tests against it. Make "Integration tests / api" a required
 # status check on main to gate pull requests only after moving the path filter
 # into the job: a required check that is filtered out stays pending.

@@ -63,8 +63,11 @@ export function getPublicApiBase(requestHeaders: Headers) {
         }
     }
 
+    // Browsers and clients use this address, so the public URL wins over
+    // API_SERVER, which may be a name only the dashboard's server can reach
+    // (http://medialit:8000 in Docker Compose).
     const fallbackUrl =
-        apiServerUrl || configuredPublicUrl || new URL("http://127.0.0.1:8000");
+        configuredPublicUrl || apiServerUrl || new URL("http://127.0.0.1:8000");
     return fallbackUrl.toString().replace(/\/$/, "");
 }
 

@@ -1,6 +1,6 @@
 /**
  * Deleting an app removes its files (issue #324), against real Postgres and
- * MinIO.
+ * S3 storage.
  */
 import assert from "node:assert/strict";
 import { after, before, describe, mock, test } from "node:test";
@@ -39,7 +39,7 @@ const skip = !testPostgresUrl
     ? "set JOBS_TEST_DATABASE_URL to run against real Postgres"
     : process.env.CLOUD_ENDPOINT && process.env.CLOUD_BUCKET_NAME
       ? false
-      : "set CLOUD_ENDPOINT and the bucket names to run against MinIO";
+      : "set CLOUD_ENDPOINT and the bucket names to run against S3 storage";
 
 let pgTest: TestPostgres;
 let db: AppDb;
@@ -177,7 +177,7 @@ function context(appRowId: string) {
     };
 }
 
-describe("purging a deleted app (Postgres and MinIO)", { skip }, () => {
+describe("purging a deleted app (Postgres and S3 storage)", { skip }, () => {
     test("deleting an app removes all of its files, rows and storage usage", async () => {
         const owner = await createOwner();
         const { user, app } = owner;

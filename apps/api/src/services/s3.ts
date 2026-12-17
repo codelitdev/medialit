@@ -400,7 +400,11 @@ export const copyObject = async (params: CopyParams) => {
         CopySource: copySource,
         Key: params.destinationKey,
         ContentType: params.ContentType,
-        Tagging: params.Tagging,
+        // S3 applies Tagging to a copy only with the REPLACE directive. AWS
+        // and MinIO ignore it otherwise; RustFS refuses the request.
+        ...(params.Tagging
+            ? { Tagging: params.Tagging, TaggingDirective: "REPLACE" as const }
+            : {}),
         ...(params.CacheControl
             ? {
                   CacheControl: params.CacheControl,

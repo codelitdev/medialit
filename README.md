@@ -31,7 +31,7 @@ Object storage only stores bytes. To use it for uploads in a real app you also n
 - **Images and videos ready for the web.** Images and videos get thumbnails when they're uploaded, and a sealed video gets a poster picked from the video, skipping dark frames. Each app can convert images to WebP, and turn videos into an MP4 optimized for the web or HLS streams that adapt to the viewer's connection.
 - **Know when a file is ready.** Media reports its processing status and metadata such as duration, dimensions and codecs, and signed webhooks tell your server when processing finishes or fails.
 - **Public and private files,** with signed links for private videos and streams, and quotas.
-- **Open source and portable.** Everything that runs [medialit.cloud](https://medialit.cloud) is in this repository. Self-host it on AWS S3, Cloudflare R2, MinIO or any S3-compatible storage, with the same API.
+- **Open source and portable.** Everything that runs [medialit.cloud](https://medialit.cloud) is in this repository. Self-host it on AWS S3, Cloudflare R2, RustFS, MinIO or any S3-compatible storage, with the same API.
 
 MediaLit is the file backend for [CourseLit](https://courselit.app) and more.
 
@@ -166,7 +166,7 @@ The repository also contains the API and its worker (`apps/api`) and the dashboa
 
 ## Self-hosting
 
-MediaLit needs PostgreSQL, two S3-compatible buckets (one private and one public), and the [worker](https://medialit.cloud/docs/self-hosting#run-the-worker) next to the API. The [self-hosting guide](https://medialit.cloud/docs/self-hosting) covers AWS S3 with CloudFront, Cloudflare R2 and MinIO, along with upload limits and monitoring.
+MediaLit needs PostgreSQL, two S3-compatible buckets (one private and one public), and the [worker](https://medialit.cloud/docs/self-hosting#run-the-worker) next to the API. The [self-hosting guide](https://medialit.cloud/docs/self-hosting) covers AWS S3 with CloudFront, Cloudflare R2, RustFS and MinIO, along with upload limits and monitoring.
 
 To stream video, give the worker [room to encode](https://medialit.cloud/docs/self-hosting#size-the-worker-for-video) and let browsers [read video segments](https://medialit.cloud/docs/self-hosting#allow-players-to-read-video-segments) from your storage with a CORS rule.
 
@@ -174,6 +174,7 @@ MediaLit streams uploads into the private bucket as S3 multipart uploads, so the
 
 Upgrading? Follow the guide for each version you pass:
 
+- [Move from the bundled MinIO to RustFS](https://medialit.cloud/docs/move-from-minio-to-rustfs): for Docker Compose setups that store files in the bundled MinIO, before taking the new `docker-compose.yml`
 - [v0.9.x to v0.10.0](https://medialit.cloud/docs/upgrade-from-v0-9-x-to-v0-10-0): folder sync, a trash for deleted files and unique paths in folders
 - [v0.8.x to v0.9.0](https://medialit.cloud/docs/upgrade-from-v0-8-x-to-v0-9-0): video posters, MP4 for the web and HLS streaming, which need a bigger worker
 - [v0.7.x to v0.8.0](https://medialit.cloud/docs/upgrade-from-v0-7-x-to-v0-8-0): a worker service runs background jobs
@@ -189,7 +190,7 @@ Upgrading? Follow the guide for each version you pass:
 sudo apt install ffmpeg webp
 bun install
 
-# Postgres, MinIO and Mailpit. The API and dashboard run on your machine.
+# Postgres, RustFS (S3 storage) and Mailpit. The API and dashboard run on your machine.
 docker compose -f docker-compose.local.yml up -d
 
 # Configure the API (set EMAIL to your address) and create its tables.
@@ -201,7 +202,7 @@ bun --filter @medialit/api dev:worker   # Worker: background jobs
 bun --filter @medialit/web dev          # Dashboard on http://localhost:3000
 ```
 
-Without the worker, sealed files don't get their posters, MP4 or HLS, public files aren't published, and webhooks aren't sent. On its first start, the API creates a user for `EMAIL` and a default app. Sign in to the dashboard with `EMAIL`; the code arrives in Mailpit at <http://127.0.0.1:8025>. Create an API key in the app's settings, or set `MEDIALIT_BOOTSTRAP_API_KEY` in `apps/api/.env` to have the API create one at startup. The MinIO console is at <http://127.0.0.1:9001> (`medialit` / `medialit-secret`).
+Without the worker, sealed files don't get their posters, MP4 or HLS, public files aren't published, and webhooks aren't sent. On its first start, the API creates a user for `EMAIL` and a default app. Sign in to the dashboard with `EMAIL`; the code arrives in Mailpit at <http://127.0.0.1:8025>. Create an API key in the app's settings, or set `MEDIALIT_BOOTSTRAP_API_KEY` in `apps/api/.env` to have the API create one at startup. The RustFS console is at <http://127.0.0.1:9001/rustfs/console/> (`medialit` / `medialit-secret`).
 
 If you run the dashboard on another port, set `WEB_ORIGIN` in `apps/api/.env` to match, or sign-in redirects fail.
 
@@ -212,7 +213,7 @@ bun run test                    # Unit tests
 bun run test:integration:stack  # REST, WebP, video, MCP and CLI suites against a fresh stack
 ```
 
-`test:integration:stack` is the check every pull request must pass. It starts its own Postgres, MinIO, Mailpit, API and worker on separate ports, so it doesn't touch your dev stack. To run the suites against an API that's already running:
+`test:integration:stack` is the check every pull request must pass. It starts its own Postgres, RustFS, Mailpit, API and worker on separate ports, so it doesn't touch your dev stack. To run the suites against an API that's already running:
 
 ```bash
 MEDIALIT_APIKEY=... MEDIALIT_SERVER=localhost:8000 bun run test:integration

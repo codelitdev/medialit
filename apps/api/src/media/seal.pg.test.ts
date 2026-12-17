@@ -1,7 +1,7 @@
 /**
  * Seal against real Postgres and real S3 storage (pipelines-phase-0.md, D5).
- * Needs JOBS_TEST_DATABASE_URL and the CLOUD_* settings of a MinIO with the
- * `medialit` and `medialit-public` buckets; `bun run test:integration:stack`
+ * Needs JOBS_TEST_DATABASE_URL and the CLOUD_* settings of S3 storage with
+ * the `medialit` and `medialit-public` buckets; `bun run test:integration:stack`
  * provides both. `cwebp` and `ffmpeg` are wrapped by scripts that log each
  * call, so the tests can count conversions and make them slow or fail.
  */
@@ -47,7 +47,7 @@ const realFfprobe = findExecutable("ffprobe");
 const skip = !testPostgresUrl
     ? "set JOBS_TEST_DATABASE_URL to run against real Postgres"
     : !process.env.CLOUD_ENDPOINT
-      ? "set the CLOUD_* settings of a test MinIO"
+      ? "set the CLOUD_* settings of a test S3 storage"
       : !realCwebp || !realFfmpeg || !realFfprobe
         ? "cwebp, ffmpeg and ffprobe must be installed"
         : false;
