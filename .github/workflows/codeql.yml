@@ -1,12 +1,24 @@
 name: "CodeQL"
 
+# Skips changes that hold no code to analyze.
 on:
   push:
     branches: [ "main" ]
+    paths-ignore: &no-code
+      - "frontlit/**"
+      - "docs/**"
+      - ".changeset/**"
+      - "**/*.md"
   pull_request:
     branches: [ "main" ]
+    paths-ignore: *no-code
   schedule:
     - cron: "51 18 * * 2"
+
+# A new push to a pull request cancels the run for the commit it replaces.
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   analyze:

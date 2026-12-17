@@ -1,10 +1,19 @@
 name: Code Quality
-on:
-  push:
-    branches:
-      - '**'
 
-concurrency: ${{ github.workflow }}-${{ github.ref }}
+# Runs on every pull request, documentation included: prettier checks the
+# Markdown. A branch is checked once it has a pull request.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push to a pull request cancels the run for the commit it replaces.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CI: true
@@ -15,21 +24,11 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: Configure CI Git User
-        run: |
-          git config --global user.name 'GitHub Actions'
-          git config --global user.email 'hi@codelit.dev'
-
-      - name: Checkout and pull branch
-        run: git checkout "${GITHUB_REF:11}" && git pull
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
