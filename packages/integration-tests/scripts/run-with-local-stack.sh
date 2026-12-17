@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Boots Postgres, MinIO and Mailpit from docker-compose.local.yml, starts the
+# Boots Postgres, RustFS and Mailpit from docker-compose.local.yml, starts the
 # API and the worker against a fresh database, runs the job queue tests
 # against that Postgres, and runs the REST, MCP and CLI integration tests
 # against the API. CI uses this as the pull request gate; run it locally with
@@ -16,8 +16,8 @@ cd "$root"
 
 project="${MEDIALIT_STACK_PROJECT:-medialit-integration}"
 export POSTGRES_PORT="${POSTGRES_PORT:-5443}"
-export MINIO_API_PORT="${MINIO_API_PORT:-9010}"
-export MINIO_CONSOLE_PORT="${MINIO_CONSOLE_PORT:-9011}"
+export STORAGE_API_PORT="${STORAGE_API_PORT:-9010}"
+export STORAGE_CONSOLE_PORT="${STORAGE_CONSOLE_PORT:-9011}"
 export MAILPIT_SMTP_PORT="${MAILPIT_SMTP_PORT:-1035}"
 export MAILPIT_HTTP_PORT="${MAILPIT_HTTP_PORT:-8035}"
 api_port="${API_PORT:-8010}"
@@ -53,9 +53,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "--- Starting Postgres, MinIO and Mailpit ($project)"
-"${compose[@]}" up -d --wait postgres minio mailpit
-"${compose[@]}" run --rm minio-init
+echo "--- Starting Postgres, RustFS and Mailpit ($project)"
+"${compose[@]}" up -d --wait postgres storage mailpit
+"${compose[@]}" run --rm storage-init
 
 # The API's local settings, with this stack's ports.
 set -a
@@ -65,7 +65,7 @@ set +a
 export DATABASE_URL="postgresql://medialit:medialit@127.0.0.1:${POSTGRES_PORT}/medialit"
 export PORT="$api_port"
 export PUBLIC_API_URL="http://localhost:${api_port}"
-export CLOUD_ENDPOINT="http://127.0.0.1:${MINIO_API_PORT}"
+export CLOUD_ENDPOINT="http://127.0.0.1:${STORAGE_API_PORT}"
 export CLOUD_ENDPOINT_PUBLIC="$CLOUD_ENDPOINT"
 export CDN_ENDPOINT="${CLOUD_ENDPOINT}/medialit-public"
 export EMAIL_PORT="$MAILPIT_SMTP_PORT"

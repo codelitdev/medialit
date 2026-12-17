@@ -7,7 +7,7 @@ nav_order: 10
 
 This guide explains how to self-host MediaLit with an S3-compatible storage provider. Files are stored in your own buckets, and your apps, agents, the dashboard and the CLI talk to your server instead of medialit.cloud.
 
-To run everything on one machine, use [Docker Compose](#run-with-docker-compose). To store files with AWS S3, Cloudflare R2 or your own MinIO instead of the bundled MinIO, see [Configuring storage](#configuring-storage).
+To run everything on one machine, use [Docker Compose](#run-with-docker-compose). To store files with AWS S3, Cloudflare R2 or your own MinIO instead of the bundled RustFS, see [Configuring storage](#configuring-storage).
 
 ## Run with Docker Compose
 
@@ -16,7 +16,7 @@ The [`docker-compose.yml`](https://github.com/codelitdev/medialit/blob/main/dock
 - the API and the dashboard
 - the worker, which runs background jobs
 - PostgreSQL
-- MinIO for file storage, with a private `medialit` bucket and a public `medialit-public` bucket created on first start
+- [RustFS](https://rustfs.com) for file storage, with a private `medialit` bucket and a public `medialit-public` bucket created on first start. The RustFS version is pinned, and MediaLit's integration tests run against it
 - Mailpit, which catches the sign-in emails
 - Caddy, a reverse proxy on port 80 that routes each hostname to the right service
 
@@ -79,7 +79,7 @@ To use the [CLI](/docs/cli), run `medialit login --endpoint http://api.localtest
     - Set `SITE_ADDRESS`, `WEB_SITE_ADDRESS` and `S3_SITE_ADDRESS` to the three hostnames.
     - Set `PUBLIC_API_URL` and `WEB_ORIGIN` to the `https://` addresses of the API and the dashboard.
     - Delete the `NODE_ENV` line.
-    - Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 48`, and choose your own `MINIO_ROOT_USER` and `MINIO_ROOT_PASSWORD`.
+    - Generate `BETTER_AUTH_SECRET` with `openssl rand -base64 48`, and generate `STORAGE_ACCESS_KEY` and `STORAGE_SECRET_KEY`, the RustFS credentials, for example with `openssl rand -hex 24`.
     - Set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USER`, `EMAIL_PASS` and `EMAIL_FROM` to your SMTP server, and remove the `mailpit` service from `docker-compose.yml`.
 3. In `docker-compose.yml`, change the three `http://` storage URLs (`CLOUD_ENDPOINT`, `CLOUD_ENDPOINT_PUBLIC` and `CDN_ENDPOINT`) to `https://`. Browsers open file links from these URLs, and an `https://` dashboard does not load files from `http://` links.
 4. Put a reverse proxy that handles HTTPS in front of Caddy, for example your load balancer or a Caddy or nginx instance on the host. Forward all three hostnames to port 80 and keep the original `Host` header, because Caddy routes requests by hostname. If your proxy needs port 80 on the same server, publish Caddy on another port, for example `"8080:80"`.
@@ -91,7 +91,7 @@ The API does not start without HTTPS: in production it refuses `http://` URLs in
 
 ## Configuring storage
 
-The Docker Compose setup stores files in its bundled MinIO. To use another provider, replace the MinIO settings of the `medialit` service in `docker-compose.yml` with the values from the steps below.
+The Docker Compose setup stores files in its bundled RustFS. To use another provider, replace the storage settings (`CLOUD_*` and `CDN_ENDPOINT`) of the `medialit` service in `docker-compose.yml` with the values from the steps below.
 
 ### Requirements
 
@@ -154,6 +154,10 @@ A resumable upload a client is still working on shows up here too, until it fini
 **Cloudflare R2**
 
 Every R2 bucket has a default rule that aborts incomplete multipart uploads 7 days after they start, so there's nothing to set up. Check that the bucket still has it under **Settings** > **Object lifecycle rules**.
+
+**RustFS**
+
+RustFS removes unfinished multipart uploads on its own, 24 hours after they start by default. If you raise `SIGNATURE_VALIDITY_MINUTES` above 1 day, set `RUSTFS_API_STALE_UPLOADS_EXPIRY` on the `storage` service to match, for example `168h`.
 
 **MinIO**
 
@@ -552,6 +556,7 @@ Safari and recent versions of Chrome play HLS natively, without CORS. A video th
 
 Playlists of private videos are served by the API at `PUBLIC_API_URL`, with CORS for any origin, so viewers' browsers must be able to reach that address.
 
+- **RustFS** in the Docker Compose setup: `storage-init` sets this rule on both buckets at every start. A RustFS you run yourself sends no CORS headers until you set a rule.
 - **MinIO** allows any origin by default.
 - **S3** and **R2**: set a CORS rule on both buckets, for example with the AWS CLI:
 
@@ -668,6 +673,8 @@ If your server reaches MediaLit on a different URL than browsers do, for example
 </Callout>
 
 Each version's steps are in the Upgrades section, starting with [v0.9.x to v0.10.0](/docs/upgrade-from-v0-9-x-to-v0-10-0). Follow the guide for every version you pass.
+
+If your Docker Compose setup stores files in the bundled MinIO, [move them to RustFS](/docs/move-from-minio-to-rustfs) before you take the new `docker-compose.yml`.
 
 ## Monitor your server
 

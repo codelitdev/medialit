@@ -1,16 +1,19 @@
-# Full stack: Postgres, MinIO for file storage, the API and the dashboard,
+# Full stack: Postgres, RustFS for file storage, the API and the dashboard,
 # behind a Caddy reverse proxy on port 80. Caddy serves plain HTTP only. For
 # HTTPS, put your own TLS-terminating proxy in front of it. Each of these
 # needs a DNS record that points at this server, set in .env:
 #   SITE_ADDRESS      API        (PUBLIC_API_URL is http://<SITE_ADDRESS>)
 #   WEB_SITE_ADDRESS  dashboard  (WEB_ORIGIN is http://<WEB_SITE_ADDRESS>)
-#   S3_SITE_ADDRESS   MinIO API  (browsers and the CLI download files from it)
-# MINIO_ROOT_USER and MINIO_ROOT_PASSWORD are the MinIO credentials.
+#   S3_SITE_ADDRESS   RustFS S3 API  (browsers and the CLI download files from it)
+# STORAGE_ACCESS_KEY and STORAGE_SECRET_KEY are the RustFS credentials.
+# Coming from a docker-compose.yml that bundled MinIO? Your files are still in
+# the medialit-minio-data volume. Move them first:
+# https://medialit.cloud/docs/move-from-minio-to-rustfs
 version: "3"
 
-x-minio-env: &minio-env
-  MINIO_ROOT_USER: ${MINIO_ROOT_USER?'MINIO_ROOT_USER is required'}
-  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD?'MINIO_ROOT_PASSWORD is required'}
+x-storage-env: &storage-env
+  RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY?'STORAGE_ACCESS_KEY is required'}
+  RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY?'STORAGE_SECRET_KEY is required'}
 
 services:
   postgres:
@@ -32,36 +35,46 @@ services:
       timeout: 5s
       retries: 12
 
-  minio:
-    image: cgr.dev/chainguard/minio:latest
+  # S3-compatible storage for the files. The version is pinned: MediaLit's
+  # integration tests run against it.
+  storage:
+    image: rustfs/rustfs:1.0.7
     restart: on-failure
-    command: server /data --console-address ":9001"
     environment:
-      <<: *minio-env
+      <<: *storage-env
     volumes:
-      - medialit-minio-data:/data
+      - medialit-storage-data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health/ready"]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  minio-init:
-    image: cgr.dev/chainguard/minio:latest
+  # Creates the private and public buckets, lets anyone read the public one,
+  # and lets browsers read both from any origin (HLS players fetch segments),
+  # with the rc client that ships in the RustFS image. Signed URLs still
+  # guard private files.
+  storage-init:
+    image: rustfs/rustfs:1.0.7
     restart: "no"
     depends_on:
-      minio:
+      storage:
         condition: service_healthy
     environment:
-      <<: *minio-env
+      <<: *storage-env
     entrypoint: /bin/sh
     command:
       - -ec
       - |
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
-        mc mb --ignore-existing local/medialit
-        mc mb --ignore-existing local/medialit-public
-        mc anonymous set download local/medialit-public
+        rc alias set local http://storage:9000 "$$RUSTFS_ACCESS_KEY" "$$RUSTFS_SECRET_KEY"
+        rc bucket create --ignore-existing local/medialit
+        rc bucket create --ignore-existing local/medialit-public
+        rc bucket anonymous set download local/medialit-public
+        for bucket in medialit medialit-public; do
+          rc bucket cors set "local/$$bucket" - <<'CORS'
+        <CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>Content-Length</ExposeHeader><ExposeHeader>Content-Range</ExposeHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>
+        CORS
+        done
 
   init:
     image: codelit/medialit
@@ -85,15 +98,15 @@ services:
       - MEDIALIT_BOOTSTRAP_API_KEY=${MEDIALIT_BOOTSTRAP_API_KEY:-}
       - DATABASE_URL=postgresql://medialit:medialit@postgres:5432/medialit
       - BETTER_AUTH_SECRET=${BETTER_AUTH_SECRET?'BETTER_AUTH_SECRET is required'}
-      # MinIO. The endpoint is its public address because the API signs
-      # download URLs with it.
-      # In production, replace these MinIO settings with your AWS S3
-      # credentials and bucket names.
+      # The bundled RustFS. The endpoint is its public address because the
+      # API signs download URLs with it.
+      # To use AWS S3 or another provider instead, replace these settings
+      # with its credentials and bucket names.
       - CLOUD_ENDPOINT=http://${S3_SITE_ADDRESS?'S3_SITE_ADDRESS is required, for example s3.medialit.example.com'}
       - CLOUD_ENDPOINT_PUBLIC=http://${S3_SITE_ADDRESS}
       - CLOUD_REGION=us-east-1
-      - CLOUD_KEY=${MINIO_ROOT_USER}
-      - CLOUD_SECRET=${MINIO_ROOT_PASSWORD}
+      - CLOUD_KEY=${STORAGE_ACCESS_KEY}
+      - CLOUD_SECRET=${STORAGE_SECRET_KEY}
       - CLOUD_BUCKET_NAME=medialit
       - CLOUD_PUBLIC_BUCKET_NAME=medialit-public
       - CDN_ENDPOINT=http://${S3_SITE_ADDRESS}/medialit-public
@@ -132,7 +145,7 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
-      minio-init:
+      storage-init:
         condition: service_completed_successfully
 
   # Runs background jobs: publishing sealed files, video posters and encodes,
@@ -147,7 +160,7 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
-      minio-init:
+      storage-init:
         condition: service_completed_successfully
 
   # Captions (optional): a worker for the transcribe job class, from the
@@ -164,7 +177,7 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
-      minio-init:
+      storage-init:
         condition: service_completed_successfully
 
   web:
@@ -204,10 +217,10 @@ services:
     depends_on:
       - medialit
       - web
-      - minio
+      - storage
     networks:
       default:
-        # Lets the API reach its own public address and MinIO's without
+        # Lets the API reach its own public address and the storage's without
         # leaving the Docker network. The API verifies OAuth tokens by
         # fetching its signing keys from its public URL.
         aliases:
@@ -216,4 +229,4 @@ services:
 
 volumes:
   medialit-postgres-data:
-  medialit-minio-data:
+  medialit-storage-data:

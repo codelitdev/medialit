@@ -10,19 +10,19 @@
 #
 # Host ports:
 #   Postgres:       127.0.0.1:5433
-#   MinIO S3 API:   127.0.0.1:9000
-#   MinIO console:  127.0.0.1:9001
+#   RustFS S3 API:  127.0.0.1:9000
+#   RustFS console: 127.0.0.1:9001
 #   Mailpit SMTP:   127.0.0.1:1025
 #   Mailpit web UI: 127.0.0.1:8025
 #
-# MinIO signs in as medialit / medialit-secret and creates the private
-# bucket `medialit` and the public bucket `medialit-public`. Mailpit accepts
+# RustFS signs in as medialit / medialit-secret, and storage-init creates the
+# private bucket `medialit` and the public bucket `medialit-public`. Mailpit accepts
 # SMTP without authentication. These values are local-only.
 name: medialit-local
 
-x-minio-env: &minio-env
-  MINIO_ROOT_USER: medialit
-  MINIO_ROOT_PASSWORD: medialit-secret
+x-storage-env: &storage-env
+  RUSTFS_ACCESS_KEY: medialit
+  RUSTFS_SECRET_KEY: medialit-secret
 
 services:
   postgres:
@@ -42,42 +42,49 @@ services:
       timeout: 5s
       retries: 12
 
-  # MinIO no longer publishes images (quay.io/minio and Docker Hub's
-  # minio/minio are gone). Chainguard builds it from source; its image also
-  # includes a shell and mc, which the health check and minio-init use.
-  minio:
-    image: cgr.dev/chainguard/minio:latest
+  # S3-compatible storage. The version is pinned: the integration tests run
+  # against it.
+  storage:
+    image: rustfs/rustfs:1.0.7
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      <<: *minio-env
+      <<: *storage-env
+      RUSTFS_CONSOLE_ENABLE: "true"
     ports:
-      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
-      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${STORAGE_API_PORT:-9000}:9000"
+      - "127.0.0.1:${STORAGE_CONSOLE_PORT:-9001}:9001"
     volumes:
-      - medialit-local-minio-data:/data
+      - medialit-local-storage-data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "curl", "-sf", "http://127.0.0.1:9000/health/ready"]
       interval: 5s
       timeout: 5s
       retries: 12
 
-  minio-init:
-    image: cgr.dev/chainguard/minio:latest
+  # Creates the buckets, lets anyone read the public one and lets browsers
+  # read both from any origin (HLS players fetch segments), with the rc client
+  # that ships in the RustFS image.
+  storage-init:
+    image: rustfs/rustfs:1.0.7
     restart: "no"
     depends_on:
-      minio:
+      storage:
         condition: service_healthy
     environment:
-      <<: *minio-env
+      <<: *storage-env
     entrypoint: /bin/sh
     command:
       - -ec
       - |
-        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
-        mc mb --ignore-existing local/medialit
-        mc mb --ignore-existing local/medialit-public
-        mc anonymous set download local/medialit-public
+        rc alias set local http://storage:9000 "$$RUSTFS_ACCESS_KEY" "$$RUSTFS_SECRET_KEY"
+        rc bucket create --ignore-existing local/medialit
+        rc bucket create --ignore-existing local/medialit-public
+        rc bucket anonymous set download local/medialit-public
+        for bucket in medialit medialit-public; do
+          rc bucket cors set "local/$$bucket" - <<'CORS'
+        <CORSConfiguration><CORSRule><AllowedOrigin>*</AllowedOrigin><AllowedMethod>GET</AllowedMethod><AllowedMethod>HEAD</AllowedMethod><AllowedHeader>*</AllowedHeader><ExposeHeader>Content-Length</ExposeHeader><ExposeHeader>Content-Range</ExposeHeader><ExposeHeader>ETag</ExposeHeader><MaxAgeSeconds>3600</MaxAgeSeconds></CORSRule></CORSConfiguration>
+        CORS
+        done
 
   mailpit:
     image: axllent/mailpit:latest
@@ -95,7 +102,7 @@ services:
   # (about 3 GB), so it is behind a profile:
   #   docker compose -f docker-compose.local.yml --profile captions up
   # It reads apps/api/.env like the host-run API and worker, and reaches
-  # Postgres and MinIO over the Compose network. Build a local image with
+  # Postgres and the storage over the Compose network. Build a local image with
   # apps/transcribe/Dockerfile to test changes to the script.
   medialit-transcribe:
     image: ${MEDIALIT_TRANSCRIBE_IMAGE:-codelit/medialit-transcribe}
@@ -104,14 +111,14 @@ services:
     env_file: apps/api/.env
     environment:
       DATABASE_URL: postgresql://medialit:medialit@postgres:5432/medialit
-      CLOUD_ENDPOINT: http://minio:9000
+      CLOUD_ENDPOINT: http://storage:9000
       TEMP_FILE_DIR_FOR_UPLOADS: /tmp/medialit
     depends_on:
       postgres:
         condition: service_healthy
-      minio:
+      storage:
         condition: service_healthy
 
 volumes:
   medialit-local-postgres-data:
-  medialit-local-minio-data:
+  medialit-local-storage-data:
