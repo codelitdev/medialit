@@ -21,7 +21,7 @@
     "prepare": "husky",
     "ci:version": "changeset version && bun apps/desktop/scripts/release.ts sync-version",
     "ci:publish": "node .github/scripts/resolve-workspace-ranges.mjs && bun --filter @medialit/uploader build && bunx changeset publish",
-    "test": "bun run --filter @medialit/images test && bun run --filter @medialit/thumbnail test && bun run --filter @medialit/api test && bun run --filter medialit test && bun run --filter @medialit/uploader test && bun run --filter @medialit/react test && bun run --filter @medialit/auth test && bun run --filter @medialit/sync-core test && bun run --filter @medialit/desktop test && bun run --filter @medialit/cli test && bun run --filter @medialit/mobile test",
+    "test": "bun run --filter @medialit/images test && bun run --filter @medialit/thumbnail test && bun run --filter @medialit/api test && bun run --filter medialit test && bun run --filter @medialit/uploader test && bun run --filter @medialit/react test && bun run --filter @medialit/auth test && bun run --filter @medialit/sync-core test && bun run --filter @medialit/web test && bun run --filter @medialit/desktop test && bun run --filter @medialit/cli test && bun run --filter @medialit/mobile test",
     "lint": "eslint --cache --quiet",
     "prettier": "prettier --check **/*.{ts,tsx,js,css,md}",
     "lint:fix": "eslint --cache --fix",

@@ -4,6 +4,7 @@
   "private": true,
   "license": "AGPL-3.0-or-later",
   "scripts": {
+    "test": "bun test lib",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
