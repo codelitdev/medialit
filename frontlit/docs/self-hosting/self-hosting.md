@@ -397,6 +397,25 @@ CDN_ENDPOINT=https://<your_minio_api_endpoint> # For accessing public bucket con
 
 > In the Minio setup, you cannot serve private bucket content through the CDN.
 
+### Check your storage
+
+After changing the storage settings, check them against the real buckets before you start MediaLit:
+
+```sh
+docker compose run --rm --no-deps medialit bun apps/api/scripts/check-storage.ts
+```
+
+It uploads a small test file to each bucket and deletes it again. On the way it checks:
+
+- **Tagging:** whether the provider accepts object tags. If it refuses them, it tells you to set `DISABLE_TAGGING=true`.
+- **Private downloads:** that a private file downloads with a signed URL, and only with one. A private bucket that anyone can read is a warning.
+- **Public downloads:** that a public file downloads from the address MediaLit links it at (`CDN_ENDPOINT`, or `CLOUD_ENDPOINT_PUBLIC` without a CDN).
+- **Deletes:** that the access key can delete files.
+
+The command exits with `0` when storage works and `1` when it doesn't, after saying what to fix. Add `--json` for a result that scripts and installers can read.
+
+Without Docker Compose, run the same command in the MediaLit image with your settings: `docker run --rm --env-file .env codelit/medialit:<version> bun apps/api/scripts/check-storage.ts`. From a source checkout, `bun --filter @medialit/api check:storage` reads `apps/api/.env`.
+
 ## Run the worker
 
 The worker runs MediaLit's background jobs: publishing sealed files, video posters, MP4 and HLS encodes, webhook deliveries, and cleanup of expired uploads and old job records. It uses the same image and settings as the API, started with a different command:
