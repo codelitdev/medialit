@@ -184,8 +184,10 @@ async function checkPrivateReads(
         };
     }
     // S3 and CloudFront both sign in the query string.
+    // Compare the body: a CDN can answer an unsigned request with a 2xx
+    // error or sign-in page.
     const anonymous = await get(deps.fetch, signed.split("?")[0]);
-    if (anonymous.ok) {
+    if (anonymous.ok && anonymous.text === BODY) {
         warnings.push(
             `Anyone can download files from the private bucket "${bucket}" without a signed URL. Make it private in your provider's settings.`,
         );

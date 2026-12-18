@@ -23,6 +23,8 @@ interface Options {
     deleteError?: unknown;
     /** Serves the private bucket without a signature. */
     privateIsPublic?: boolean;
+    /** Answers unsigned private requests with a 200 page, as some CDNs do. */
+    unsignedPage?: boolean;
     /** The public address doesn't serve the bucket. */
     publicBroken?: boolean;
 }
@@ -63,6 +65,9 @@ function setup(options: Options = {}) {
             let stored: string | undefined;
             if (url.origin === S3) {
                 const signed = url.searchParams.has("X-Amz-Signature");
+                if (!signed && options.unsignedPage) {
+                    return new Response("<html>Sign in</html>");
+                }
                 if (signed || options.privateIsPublic) {
                     stored = objects.get(key);
                 }
@@ -168,6 +173,13 @@ test("warns when the private bucket is readable without a signature", async () =
     assert.equal(result.ok, true);
     assert.equal(result.warnings.length, 1);
     assert.match(result.warnings[0], /without a signed URL/);
+});
+
+test("doesn't warn when an unsigned request gets a page instead of the file", async () => {
+    const { deps } = setup({ unsignedPage: true });
+    const result = await checkStorage(deps);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.warnings, []);
 });
 
 test("fails when the public address doesn't serve the public bucket, and cleans up", async () => {
