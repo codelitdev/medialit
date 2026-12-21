@@ -8,6 +8,7 @@ import { getApiKeyBySecret } from "../apikey/queries";
 import { listApps, type ApiKeyAuthRecord, type AppRecord } from "@/db";
 import { validateBearerToken } from "./bearer";
 import { getUser } from "../user/queries";
+import { apiKeyScopes } from "./scopes";
 
 type UserRecord = any;
 
@@ -52,6 +53,8 @@ export type AuthResult =
           appId: string;
           /** Internal ID of the key. Never the secret. */
           apiKeyId: string;
+          /** From the key's access level. */
+          scopes: string[];
       }
     | { status: "invalid_token" }
     | { status: "unauthorized" }
@@ -224,5 +227,6 @@ export async function resolveAuth(
         userId,
         appId: found.app.id,
         apiKeyId: found.key.id,
+        scopes: apiKeyScopes(found.key.access),
     };
 }

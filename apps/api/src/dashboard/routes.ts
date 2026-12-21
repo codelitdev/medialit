@@ -27,6 +27,7 @@ import {
 import type { ApiKey } from "@medialit/models";
 import { createApiKey, MAX_ACTIVE_API_KEYS_PER_APP } from "../apikey/queries";
 import { configuredBootstrapKeyHash } from "../apikey/bootstrap-config";
+import { API_KEY_ACCESS, type ApiKeyAccessLevel } from "../db/schema/domain";
 import type { MedialitAuth } from "../auth/better-auth";
 import {
     accountSubscription,
@@ -89,6 +90,7 @@ function publicApiKey(
         createdAt: row.createdAt.toISOString(),
         lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
         expiresAt: row.expiresAt?.toISOString() ?? null,
+        access: row.access,
         managedByConfiguration: row.keyHash === bootstrapKeyHash,
     };
 }
@@ -96,10 +98,12 @@ function publicApiKey(
 const MAX_KEY_NAME_LENGTH = 100;
 
 /* Validates a new key's body. `expiresAt` is optional; when given it must be
-   a future ISO date. */
+   a future ISO date. `access` is `read` or `read_write`, the default. */
 function parseNewKey(
     body: any,
-): { name: string; expiresAt?: Date } | { error: string } {
+):
+    | { name: string; access: ApiKeyAccessLevel; expiresAt?: Date }
+    | { error: string } {
     const name = String(body?.name ?? "").trim();
     if (!name) return { error: "Name is required" };
     if (name.length > MAX_KEY_NAME_LENGTH) {
@@ -107,8 +111,12 @@ function parseNewKey(
             error: `Name must be at most ${MAX_KEY_NAME_LENGTH} characters`,
         };
     }
+    const access = body?.access ?? "read_write";
+    if (!API_KEY_ACCESS.includes(access)) {
+        return { error: "access must be read or read_write" };
+    }
     if (body?.expiresAt === undefined || body?.expiresAt === null) {
-        return { name };
+        return { name, access };
     }
     const expiresAt =
         typeof body.expiresAt === "string" ? new Date(body.expiresAt) : null;
@@ -118,7 +126,7 @@ function parseNewKey(
     if (expiresAt.getTime() <= Date.now()) {
         return { error: "expiresAt must be in the future" };
     }
-    return { name, expiresAt };
+    return { name, access, expiresAt };
 }
 
 const DUPLICATE_APP_NAME = "You already have an app with this name";
@@ -750,6 +758,7 @@ export function createDashboardRouter(auth: MedialitAuth) {
                 name: input.name,
                 createdById: owned.user.id,
                 expiresAt: input.expiresAt,
+                access: input.access,
             });
             logApiKeyEvent("API key created", owned.user, owned.app, apiKey);
             res.status(201).json({

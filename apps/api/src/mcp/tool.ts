@@ -51,7 +51,7 @@ export function medialitTool<Shape extends z.ZodRawShape>(
                 return toolError("forbidden", {
                     reason: "insufficient_scope",
                     requiredScope: scope,
-                    message: insufficientScopeMessage(scope),
+                    message: insufficientScopeMessage(scope, context.authKind),
                 });
             }
             const result = await handler({

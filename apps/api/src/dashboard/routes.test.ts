@@ -530,6 +530,7 @@ describe("dashboard routes: API keys", () => {
         assert.equal(created.body.name, "Server");
         assert.equal(created.body.lastUsedAt, null);
         assert.equal(created.body.managedByConfiguration, false);
+        assert.equal(created.body.access, "read_write");
 
         const listed = await json("GET", `/api/apps/${app.appId}/keys`);
         assert.equal(listed.status, 200);
@@ -564,6 +565,8 @@ describe("dashboard routes: API keys", () => {
             { name: "Key", expiresAt: "not a date" },
             { name: "Key", expiresAt: "2000-01-01T00:00:00Z" },
             { name: "Key", expiresAt: 42 },
+            { name: "Key", access: "admin" },
+            { name: "Key", access: "" },
         ]) {
             const response = await call("POST", `/api/apps/${app.appId}/keys`, {
                 body,
@@ -576,6 +579,19 @@ describe("dashboard routes: API keys", () => {
         });
         assert.equal(created.status, 201);
         assert.equal(created.body.expiresAt, expiresAt);
+    });
+
+    test("creates a read-only key", async () => {
+        const app = await freshApp("Read only");
+        const created = await json("POST", `/api/apps/${app.appId}/keys`, {
+            body: { name: "Reporting", access: "read" },
+        });
+        assert.equal(created.status, 201);
+        assert.equal(created.body.access, "read");
+        const found = await getApiKeyBySecret(created.body.key);
+        assert.equal(found?.key.access, "read");
+        const listed = await json("GET", `/api/apps/${app.appId}/keys`);
+        assert.equal(listed.body.items[0].access, "read");
     });
 
     test("an app gets at most 10 active keys", async () => {

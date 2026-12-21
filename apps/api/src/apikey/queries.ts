@@ -5,6 +5,7 @@ import {
     type ApiKeyAuthRecord,
     type ApiKeyRecord,
 } from "@/db";
+import type { ApiKeyAccessLevel } from "@/db/schema/domain";
 import {
     displayPrefix,
     generateApiKeySecret,
@@ -25,6 +26,8 @@ export async function createApiKey(input: {
     name: string;
     createdById?: string;
     expiresAt?: Date;
+    /** Defaults to full access. */
+    access?: ApiKeyAccessLevel;
 }): Promise<{ apiKey: ApiKeyRecord; secret: string }> {
     const secret = generateApiKeySecret();
     const apiKey = await insertApiKey({
@@ -35,6 +38,7 @@ export async function createApiKey(input: {
         createdByType: "user",
         createdById: input.createdById,
         expiresAt: input.expiresAt,
+        access: input.access ?? "read_write",
         limit: MAX_ACTIVE_API_KEYS_PER_APP,
     });
     return { apiKey, secret };

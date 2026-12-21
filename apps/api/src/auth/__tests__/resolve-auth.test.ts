@@ -35,6 +35,7 @@ function keyFor(
             name: "Key",
             keyHash: "hash",
             keyPrefix: "ml_live_abcd",
+            access: "read_write",
             createdByType: "user",
             createdAt: new Date(),
         },
@@ -254,8 +255,24 @@ test("API-key auth resolves internal app and key IDs, never the secret", async (
         userId: "user-1",
         appId: "internal-keyed",
         apiKeyId: "key-of-keyed",
+        scopes: ["data:read", "data:write"],
     });
     assert.equal(JSON.stringify(auth).includes("ml_live_submitted"), false);
+});
+
+test("a read-only API key gets only the read scope", async () => {
+    const readOnly = keyFor("keyed");
+    readOnly.key.access = "read";
+    const auth = await resolveAuth(
+        { apiKeyHeader: "ml_live_submitted" },
+        dependencies({ getApiKeyBySecret: async () => readOnly }),
+    );
+
+    assert.equal(auth.status, "authenticated");
+    assert.deepEqual(
+        auth.status === "authenticated" ? auth.scopes : undefined,
+        ["data:read"],
+    );
 });
 
 test("an unknown, revoked or deleted-app key is unauthorized", async () => {

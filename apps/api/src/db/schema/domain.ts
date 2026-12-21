@@ -65,6 +65,10 @@ export const API_KEY_CREATED_BY_TYPES = [
 ] as const;
 export type ApiKeyCreatedByType = (typeof API_KEY_CREATED_BY_TYPES)[number];
 
+/** Keys made before access levels existed have full access. */
+export const API_KEY_ACCESS = ["read", "read_write"] as const;
+export type ApiKeyAccessLevel = (typeof API_KEY_ACCESS)[number];
+
 /**
  * An app's API keys. Only a SHA-256 hash of the secret is stored; the secret
  * itself is shown once, when the key is created. `api_key_id` is the public ID.
@@ -80,6 +84,10 @@ export const apiKeys = pgTable(
         name: text("name").notNull(),
         keyHash: text("key_hash").notNull().unique(),
         keyPrefix: text("key_prefix").notNull(),
+        access: text("access")
+            .$type<ApiKeyAccessLevel>()
+            .notNull()
+            .default("read_write"),
         expiresAt: timestamp("expires_at", { withTimezone: true }),
         lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
         revokedAt: timestamp("revoked_at", { withTimezone: true }),
@@ -98,6 +106,10 @@ export const apiKeys = pgTable(
         createdByTypeCheck: check(
             "api_keys_created_by_type_check",
             sql`${table.createdByType} IN ('user', 'bootstrap', 'legacy')`,
+        ),
+        accessCheck: check(
+            "api_keys_access_check",
+            sql`${table.access} IN ('read', 'read_write')`,
         ),
     }),
 );

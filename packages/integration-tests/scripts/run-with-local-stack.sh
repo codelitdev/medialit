@@ -120,6 +120,25 @@ echo "--- Starting the API on port $api_port"
 api_pid=$!
 wait_ready API "$api_pid" "$api_port"
 
+echo "--- Adding a read-only key to the bootstrap key's app"
+# The REST suite checks it can read but not change anything. Only its hash is
+# stored, the same as a key made in the dashboard.
+readonly_key="ml_live_$(openssl rand -hex 32)"
+if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+    echo "::add-mask::$readonly_key"
+fi
+readonly_hash="$(printf '%s' "$readonly_key" | sha256sum | cut -d' ' -f1)"
+inserted="$("${compose[@]}" exec -T postgres psql -U medialit -d medialit -qAtc \
+    "INSERT INTO api_keys (id, api_key_id, app_id, name, key_hash, key_prefix, access, created_by_type, created_at)
+     SELECT gen_random_uuid()::text, 'ak_integration_readonly', app_id, 'Integration read-only',
+            '$readonly_hash', '${readonly_key:0:12}', 'read', 'user', now()
+     FROM api_keys WHERE created_by_type = 'bootstrap' AND revoked_at IS NULL LIMIT 1
+     RETURNING 1")"
+if [[ "$inserted" != "1" ]]; then
+    echo "Could not add the read-only key: the bootstrap key was not found"
+    exit 1
+fi
+
 echo "--- Starting the worker on port $worker_port"
 # One worker for every class, captions included, with the fake transcriber:
 # the real one runs in its own image, checked by check-transcriber.sh.
@@ -134,6 +153,7 @@ bun --filter medialit --filter @medialit/uploader --filter @medialit/cli build >
 
 echo "--- Running the integration tests"
 MEDIALIT_APIKEY="$api_key" MEDIALIT_SERVER="http://localhost:${api_port}" \
+    MEDIALIT_READONLY_APIKEY="$readonly_key" \
     MEDIALIT_EXPECTED_MAX_STORAGE="$MAX_STORAGE_ALLOWED_NOT_SUBSCRIBED" \
     bun --filter @medialit/integration-tests test:all
 

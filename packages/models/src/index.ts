@@ -1,4 +1,5 @@
-export type { ApiKey, App } from "./api-key";
+export type { ApiKey, ApiKeyAccess, App } from "./api-key";
+export { API_KEY_ACCESS_LEVELS } from "./api-key";
 export * as Constants from "./constants";
 export type {
     Media,

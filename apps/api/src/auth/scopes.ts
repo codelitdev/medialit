@@ -1,13 +1,16 @@
 import type { NextFunction, Response } from "express";
 import { DATA_READ_SCOPE, DATA_WRITE_SCOPE } from "./options";
+import type { ApiKeyAccessLevel } from "../db/schema/domain";
 
 export type DataScope = typeof DATA_READ_SCOPE | typeof DATA_WRITE_SCOPE;
 
-// API keys predate scopes and keep full access to their account.
-export const API_KEY_SCOPES: readonly string[] = [
-    DATA_READ_SCOPE,
-    DATA_WRITE_SCOPE,
-];
+/** The scopes a key's access level grants. Keys made before access levels
+ * existed are `read_write` and keep full access to their app. */
+export function apiKeyScopes(access: ApiKeyAccessLevel): string[] {
+    return access === "read"
+        ? [DATA_READ_SCOPE]
+        : [DATA_READ_SCOPE, DATA_WRITE_SCOPE];
+}
 
 /** MCP tools declare a risk; anything that is not a read needs write. */
 export function toolScope(risk: "read" | "write" | "destructive"): DataScope {
@@ -21,7 +24,13 @@ export function hasScope(
     return Boolean(scopes?.includes(scope));
 }
 
-export function insufficientScopeMessage(scope: DataScope): string {
+export function insufficientScopeMessage(
+    scope: DataScope,
+    credential: "oauth" | "apikey" = "oauth",
+): string {
+    if (credential === "apikey") {
+        return `This API key lacks the ${scope} scope: it is read-only. Use a read and write key.`;
+    }
     return `This token lacks the ${scope} scope. Re-authorize the client to grant it.`;
 }
 
@@ -38,7 +47,10 @@ export function requireScope(scope: DataScope) {
         );
         res.status(403).json({
             error: "insufficient_scope",
-            error_description: insufficientScopeMessage(scope),
+            error_description: insufficientScopeMessage(
+                scope,
+                req.apiKeyId ? "apikey" : "oauth",
+            ),
         });
     };
 }
