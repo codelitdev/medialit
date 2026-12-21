@@ -1,0 +1,26 @@
+{
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "dev.codelit/medialit",
+    "title": "MediaLit",
+    "description": "Manage media files, storage usage, uploads and processing settings in your MediaLit app.",
+    "websiteUrl": "https://medialit.cloud",
+    "repository": {
+        "url": "https://github.com/codelitdev/medialit",
+        "source": "github"
+    },
+    "version": "1.0.0",
+    "remotes": [
+        {
+            "type": "streamable-http",
+            "url": "https://api.medialit.cloud/mcp",
+            "headers": [
+                {
+                    "name": "x-medialit-apikey",
+                    "description": "Optional MediaLit API key. Leave unset to sign in with OAuth instead.",
+                    "isRequired": false,
+                    "isSecret": true
+                }
+            ]
+        }
+    ]
+}
