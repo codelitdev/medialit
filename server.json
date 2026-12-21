@@ -6,6 +6,11 @@
     "websiteUrl": "https://medialit.cloud",
     "icons": [
         {
+            "src": "https://raw.githubusercontent.com/codelitdev/medialit/main/assets/logo.svg",
+            "mimeType": "image/svg+xml",
+            "sizes": ["any"]
+        },
+        {
             "src": "https://cdn.medialit.cloud/medialit-service/p/7h4r2l_lA6gKit7DhqADfzqSZkHqaAZY4MSu1Tb6/main.png",
             "mimeType": "image/png",
             "sizes": ["128x128"]
@@ -15,7 +20,7 @@
         "url": "https://github.com/codelitdev/medialit",
         "source": "github"
     },
-    "version": "1.0.1",
+    "version": "1.0.2",
     "remotes": [
         {
             "type": "streamable-http",
