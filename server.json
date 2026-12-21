@@ -4,11 +4,18 @@
     "title": "MediaLit",
     "description": "Manage media files, storage usage, uploads and processing settings in your MediaLit app.",
     "websiteUrl": "https://medialit.cloud",
+    "icons": [
+        {
+            "src": "https://cdn.medialit.cloud/medialit-service/p/7h4r2l_lA6gKit7DhqADfzqSZkHqaAZY4MSu1Tb6/main.png",
+            "mimeType": "image/png",
+            "sizes": ["128x128"]
+        }
+    ],
     "repository": {
         "url": "https://github.com/codelitdev/medialit",
         "source": "github"
     },
-    "version": "1.0.0",
+    "version": "1.0.1",
     "remotes": [
         {
             "type": "streamable-http",
