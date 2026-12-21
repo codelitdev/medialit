@@ -1,0 +1,38 @@
+{
+    "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+    "name": "dev.codelit/medialit",
+    "title": "MediaLit",
+    "description": "Manage media files, storage usage, uploads and processing settings in your MediaLit app.",
+    "websiteUrl": "https://medialit.cloud",
+    "icons": [
+        {
+            "src": "https://raw.githubusercontent.com/codelitdev/medialit/main/assets/logo.svg",
+            "mimeType": "image/svg+xml",
+            "sizes": ["any"]
+        },
+        {
+            "src": "https://cdn.medialit.cloud/medialit-service/p/7h4r2l_lA6gKit7DhqADfzqSZkHqaAZY4MSu1Tb6/main.png",
+            "mimeType": "image/png",
+            "sizes": ["128x128"]
+        }
+    ],
+    "repository": {
+        "url": "https://github.com/codelitdev/medialit",
+        "source": "github"
+    },
+    "version": "1.0.2",
+    "remotes": [
+        {
+            "type": "streamable-http",
+            "url": "https://api.medialit.cloud/mcp",
+            "headers": [
+                {
+                    "name": "x-medialit-apikey",
+                    "description": "Optional MediaLit API key. Leave unset to sign in with OAuth instead.",
+                    "isRequired": false,
+                    "isSecret": true
+                }
+            ]
+        }
+    ]
+}
