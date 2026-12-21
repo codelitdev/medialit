@@ -12,6 +12,7 @@
 import { availableParallelism } from "node:os";
 import { readFile, rm, stat } from "node:fs/promises";
 import { runLimited } from "@medialit/images";
+import { modelDirFor, modelSourceFromEnv } from "./model";
 
 export type TranscriptSegment = {
     /** Seconds from the start of the file. */
@@ -51,15 +52,18 @@ export type FasterWhisperConfig = {
     threads: number;
 };
 
-/** The transcription image sets these (apps/transcribe/Dockerfile). */
+/** The transcription image sets the paths (apps/transcribe/Dockerfile). The
+ * model is TRANSCRIBE_MODEL_DIR when set, otherwise where `ensureModel`
+ * downloads it (./model.ts). */
 export function fasterWhisperConfig(
     env: NodeJS.ProcessEnv = process.env,
 ): FasterWhisperConfig {
     const threads = Number(env.TRANSCRIBE_THREADS);
+    const source = modelSourceFromEnv(env);
     return {
         python: env.TRANSCRIBE_PYTHON || "/opt/transcribe/venv/bin/python",
         script: env.TRANSCRIBE_SCRIPT || "/opt/transcribe/transcribe.py",
-        modelDir: env.TRANSCRIBE_MODEL_DIR || "/opt/transcribe/model",
+        modelDir: source ? modelDirFor(source) : env.TRANSCRIBE_MODEL_DIR!,
         model: env.TRANSCRIBE_MODEL || "faster-whisper/large-v3-turbo-int8",
         threads:
             Number.isInteger(threads) && threads > 0

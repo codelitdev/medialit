@@ -622,7 +622,7 @@ For sources up to 1 GB, give the worker about 2 CPUs, 2 GB of memory and 12 GB o
 
 ## Run the transcription worker
 
-[Captions](/docs/concepts#captions) are made by a separate worker, from the `codelit/medialit-transcribe` image: the API image plus Whisper (faster-whisper with the `large-v3-turbo` model, quantized to int8) and its model: about 3.3 GB, of which 1.2 GB are the API image's layers that a server running MediaLit already has. It runs the ordinary worker for the `transcribe` job class only, so it needs the same settings as the API and the other worker. Audio never leaves your server.
+[Captions](/docs/concepts#captions) are made by a separate worker, from the `codelit/medialit-transcribe` image: the API image plus Whisper (faster-whisper with the `large-v3-turbo` model, quantized to int8). It runs the ordinary worker for the `transcribe` job class only, so it needs the same settings as the API and the other worker. Audio never leaves your server.
 
 In the repository's `docker-compose.yml` it is behind a profile, so it is only pulled when you want captions:
 
@@ -630,18 +630,22 @@ In the repository's `docker-compose.yml` it is behind a profile, so it is only p
 docker compose --profile captions up -d
 ```
 
-On Kubernetes, run it as its own deployment with the API's environment. The image sets `WORKER_CLASSES=transcribe`.
+On its first start the worker downloads the model, about 1.6 GB, from Hugging Face into `/var/lib/medialit/models`, and takes captions jobs once it has it. Keep that directory on a persistent volume, as the Compose file does, so later starts find the model there and need no internet access. The model is pinned to a commit, so every worker runs the same one.
+
+On Kubernetes, run it as its own deployment with the API's environment and a persistent volume at `/var/lib/medialit/models`, writable by user 1000 (`fsGroup: 1000`). The image sets `WORKER_CLASSES=transcribe`.
 
 Without it, captions jobs wait in the queue, and the media settings report `captionsAvailable: false`. Nothing else changes: files are `ready` without their captions.
 
 One transcription runs at a time and uses every core it is given: give it 2 CPUs and 3 GB of memory. The model is loaded for each job (10 to 20 seconds) and freed when the job ends, so an idle transcription worker uses little memory. On 2 CPUs, an hour of English audio takes about an hour; some languages, such as Hindi, take two to three times as long.
 
-| Variable                        | Default            | What it does                                                                                                                            |
-| ------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `WORKER_CONCURRENCY_TRANSCRIBE` | `1`                | Transcriptions at once. Each uses every core, so keep this at 1 and run more workers instead                                            |
-| `TRANSCRIBE_THREADS`            | the number of CPUs | Threads per transcription. Set it to the worker's CPU limit when the container sees more cores than it may use                          |
-| `CAPTIONS_MAX_DURATION_SECONDS` | `7200` (2 hours)   | Longer files aren't captioned                                                                                                           |
-| `CAPTIONS_DAILY_MINUTES_ALERT`  | `120`              | Minutes of audio captioned in 24 hours above which the `captions_volume` alert emails. Counts metered minutes, so OSS mode never alerts |
+| Variable                        | Default                    | What it does                                                                                                                            |
+| ------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `WORKER_CONCURRENCY_TRANSCRIBE` | `1`                        | Transcriptions at once. Each uses every core, so keep this at 1 and run more workers instead                                            |
+| `TRANSCRIBE_THREADS`            | the number of CPUs         | Threads per transcription. Set it to the worker's CPU limit when the container sees more cores than it may use                          |
+| `CAPTIONS_MAX_DURATION_SECONDS` | `7200` (2 hours)           | Longer files aren't captioned                                                                                                           |
+| `CAPTIONS_DAILY_MINUTES_ALERT`  | `120`                      | Minutes of audio captioned in 24 hours above which the `captions_volume` alert emails. Counts metered minutes, so OSS mode never alerts |
+| `TRANSCRIBE_MODEL_CACHE_DIR`    | `/var/lib/medialit/models` | Where the worker keeps the model it downloads                                                                                           |
+| `TRANSCRIBE_MODEL_DIR`          | none                       | A faster-whisper model you provide. Turns the download off                                                                              |
 
 ## Create a key at startup
 
