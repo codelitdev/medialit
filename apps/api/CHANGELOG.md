@@ -4,6 +4,12 @@
 
 ### Minor Changes
 
+- 5c0d643: The transcription image no longer contains the Whisper model. The captions worker downloads it on its first start, pinned to a commit, into `/var/lib/medialit/models`, so mount a persistent volume there. The image is about 1.5 GB smaller. Set `TRANSCRIBE_MODEL_DIR` to use a model you provide instead.
+
+## 0.11.0
+
+### Minor Changes
+
 - 37dc9a5: API keys can be read-only. When you create a key, choose **Read and write** or **Read only**. A read-only key can list and fetch files and read webhooks and media settings. Uploads, upload signatures, edits, deletes, settings and webhook changes get `403 insufficient_scope`, and so do MCP tools that change anything. Existing keys keep full access.
 
     The key list shows each key's access. `POST /api/apps/:appId/keys` takes `access`: `read` or `read_write`, the default.
