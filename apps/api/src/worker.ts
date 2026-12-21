@@ -32,6 +32,42 @@ import { startAlertChecks } from "./operations/alerts";
 import { ALERTS_LOCK, collectWorkerAlerts } from "./operations/checks";
 import { pageDeps } from "./operations/setup";
 import { checkStorageConfig } from "./config/check-env";
+import type { JobClass } from "./jobs/runner";
+import { ensureModel, modelSourceFromEnv } from "./transcription/model";
+
+/**
+ * A worker for captions downloads the model before it takes jobs
+ * (transcription/model.ts). The first start on an empty cache takes a few
+ * minutes; later starts find the model in the cache.
+ */
+async function prepareTranscription(classes: JobClass[], workerId: string) {
+    if (!classes.includes("transcribe") || process.env.TRANSCRIBER === "fake") {
+        return;
+    }
+    const source = modelSourceFromEnv();
+    if (!source) return;
+    const started = Date.now();
+    logger.info(
+        {
+            worker_id: workerId,
+            model_repo: source.repo,
+            model_revision: source.revision,
+        },
+        "Checking the transcription model",
+    );
+    const result = await ensureModel(source);
+    logger.info(
+        {
+            worker_id: workerId,
+            model_dir: result.dir,
+            downloaded: result.downloaded,
+            duration_ms: Date.now() - started,
+        },
+        result.downloaded
+            ? "Downloaded the transcription model"
+            : "Transcription model found in the cache",
+    );
+}
 
 async function main() {
     checkStorageConfig();
@@ -114,6 +150,10 @@ async function main() {
             "WEBHOOK_ALLOW_PRIVATE_NETWORKS is set: webhooks may be delivered to private and internal addresses. Never set it on a shared or hosted install.",
         );
     }
+    // Listening first, so liveness probes pass during the model download.
+    // `/ready` reports not ready until the worker has started.
+    await new Promise<void>((resolve) => server.listen(config.port, resolve));
+    await prepareTranscription(config.classes, workerId);
     await runner.start();
     // Only the worker holding the lock checks, so replicas page once.
     stopAlertChecks = startAlertChecks({
@@ -127,7 +167,6 @@ async function main() {
                 : [],
         deps: pageDeps(db),
     });
-    await new Promise<void>((resolve) => server.listen(config.port, resolve));
     started = true;
     logger.info(
         {

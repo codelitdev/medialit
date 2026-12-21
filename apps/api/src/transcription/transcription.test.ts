@@ -77,7 +77,28 @@ describe("transcription", () => {
             model: "faster-whisper/tiny",
             threads: 2,
         });
+        // Without TRANSCRIBE_MODEL_DIR, the model is in the download cache.
+        assert.equal(
+            fasterWhisperConfig({
+                TRANSCRIBE_MODEL_CACHE_DIR: "/cache",
+                TRANSCRIBE_MODEL_REPO: "Systran/faster-whisper-tiny",
+                TRANSCRIBE_MODEL_REVISION:
+                    "d90ca5fe260221311c53c58e660288d3deb8d356",
+            }).modelDir,
+            "/cache/Systran--faster-whisper-tiny@d90ca5fe260221311c53c58e660288d3deb8d356",
+        );
         assert.ok(fasterWhisperConfig({}).threads >= 1);
+    });
+
+    test("without TRANSCRIBE_MODEL_DIR the model is in the download cache", () => {
+        const config = fasterWhisperConfig({
+            TRANSCRIBE_MODEL_CACHE_DIR: "/cache",
+        });
+        assert.equal(
+            config.modelDir,
+            "/cache/dropbox-dash--faster-whisper-large-v3-turbo@0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf",
+        );
+        assert.equal(config.model, "faster-whisper/large-v3-turbo-int8");
     });
 
     test("fasterWhisper runs the script with its arguments and reads what it wrote", async () => {

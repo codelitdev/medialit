@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds the transcription image with the small `tiny` model and checks that
-# the real transcriber turns synthesized English speech into timed text
-# (pipelines-phase-2.md, D3). The integration stack uses the fake
+# Builds the transcription image, has it download the small `tiny` model into
+# a cache directory, and checks that the real transcriber turns synthesized
+# English speech into timed text (pipelines-phase-2.md, D3). The integration stack uses the fake
 # transcriber; this is the check that the image and the script work.
 #
 #   bash packages/integration-tests/scripts/check-transcriber.sh
@@ -10,17 +10,21 @@ set -euo pipefail
 root="$(git rev-parse --show-toplevel)"
 cd "$root"
 work="$(mktemp -d)"
-trap 'rm -rf "$work"' EXIT
+# The container writes the model as its own user; leftovers don't matter.
+trap 'rm -rf "$work" 2>/dev/null || true' EXIT
 api_image="medialit-api:transcriber-check"
 image="medialit-transcribe:transcriber-check"
 
-echo "--- Building the API image and the transcription image (tiny model)"
+model_env=(
+    -e TRANSCRIBE_MODEL_REPO=Systran/faster-whisper-tiny
+    -e TRANSCRIBE_MODEL_REVISION=d90ca5fe260221311c53c58e660288d3deb8d356
+    -e TRANSCRIBE_MODEL_CACHE_DIR=/work/models
+)
+
+echo "--- Building the API image and the transcription image"
 docker build -q -f apps/api/Dockerfile -t "$api_image" . >/dev/null
 docker build -q -f apps/transcribe/Dockerfile \
     --build-arg API_IMAGE="$api_image" \
-    --build-arg MODEL_REPO=Systran/faster-whisper-tiny \
-    --build-arg MODEL_REVISION=d90ca5fe260221311c53c58e660288d3deb8d356 \
-    --build-arg MODEL_LABEL=faster-whisper/tiny \
     -t "$image" . >/dev/null
 
 echo "--- Synthesizing speech"
@@ -35,11 +39,19 @@ docker run --rm -v "$work:/out" debian:trixie-slim sh -ec "
         -filter_complex '[0][1][2]concat=n=3:v=0:a=1' -ac 1 -ar 16000 -c:a pcm_s16le /out/speech.wav
     chmod a+rw /out/speech.wav"
 
-echo "--- Transcribing in the image"
 chmod a+rwx "$work"
-docker run --rm -v "$work:/work" --memory=3g "$image" sh -ec \
-    '$TRANSCRIBE_PYTHON -I $TRANSCRIBE_SCRIPT --model $TRANSCRIBE_MODEL_DIR \
-        --wav /work/speech.wav --out /work/out.json --threads 2'
+echo "--- Downloading the model into the cache, then finding it there"
+docker run --rm -v "$work:/work" "${model_env[@]}" "$image" \
+    bun apps/api/scripts/transcribe-model.ts 2>"$work/first.log" >"$work/model-dir"
+grep -q "^Downloaded" "$work/first.log" || { cat "$work/first.log"; exit 1; }
+docker run --rm -v "$work:/work" "${model_env[@]}" "$image" \
+    bun apps/api/scripts/transcribe-model.ts 2>"$work/second.log" >/dev/null
+grep -q "^Found in the cache" "$work/second.log" || { cat "$work/second.log"; exit 1; }
+
+echo "--- Transcribing in the image, offline"
+docker run --rm --network none -v "$work:/work" --memory=3g "$image" sh -ec \
+    '$TRANSCRIBE_PYTHON -I $TRANSCRIBE_SCRIPT --model "$1" \
+        --wav /work/speech.wav --out /work/out.json --threads 2' sh "$(cat "$work/model-dir")"
 
 python3 - "$work/out.json" <<'PY'
 import json, sys
