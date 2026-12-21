@@ -1,6 +1,6 @@
 {
   "name": "@medialit/cli",
-  "version": "0.1.0",
+  "version": "0.7.2",
   "description": "Upload and manage MediaLit files from the terminal",
   "type": "module",
   "bin": {
@@ -31,6 +31,8 @@
     "mime-types": "^3.0.2"
   },
   "devDependencies": {
+    "@medialit/auth": "workspace:*",
+    "@medialit/sync-core": "workspace:*",
     "@types/mime-types": "^3.0.1",
     "@types/node": "^20.0.0",
     "tsup": "^8.0.0",
@@ -43,5 +45,5 @@
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "bun@1.4.1"
+  "packageManager": "bun@1.4.4"
 }

@@ -1,1187 +1,3520 @@
 {
-  "openapi": "3.0.3",
-  "info": {
-    "title": "Medialit API",
-    "description": "Easy file uploads for serverless apps",
-    "version": "0.3.0",
-    "termsOfService": "https://medialit.cloud/p/terms",
-    "contact": {
-      "name": "Medialit Support",
-      "url": "https://medialit.cloud"
-    },
-    "license": {
-      "name": "AGPL-3.0",
-      "url": "https://www.gnu.org/licenses/agpl-3.0.en.html"
-    }
-  },
-  "servers": [
-    {
-      "url": "{protocol}://{host}",
-      "description": "API Server",
-      "variables": {
-        "protocol": {
-          "default": "https",
-          "enum": [
-            "https",
-            "http"
-          ]
+    "openapi": "3.0.3",
+    "info": {
+        "title": "Medialit API",
+        "description": "Easy file uploads for serverless apps",
+        "version": "0.3.0",
+        "termsOfService": "https://medialit.cloud/p/terms",
+        "contact": {
+            "name": "Medialit Support",
+            "url": "https://medialit.cloud"
         },
-        "host": {
-          "default": "api.medialit.cloud"
+        "license": {
+            "name": "AGPL-3.0",
+            "url": "https://www.gnu.org/licenses/agpl-3.0.en.html"
         }
-      }
-    }
-  ],
-  "tags": [
-    {
-      "name": "Media",
-      "description": "Upload, list, and manage media resources."
     },
-    {
-      "name": "Settings",
-      "description": "Manage media processing configuration."
-    }
-  ],
-  "paths": {
-    "/health": {
-      "get": {
-        "summary": "Status of the server",
-        "description": "Returns the status of the server and uptime",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "status": {
-                      "type": "string",
-                      "example": "ok"
+    "servers": [
+        {
+            "url": "{protocol}://{host}",
+            "description": "API Server",
+            "variables": {
+                "protocol": {
+                    "default": "https",
+                    "enum": ["https", "http"]
+                },
+                "host": {
+                    "default": "api.medialit.cloud"
+                }
+            }
+        }
+    ],
+    "tags": [
+        {
+            "name": "Media",
+            "description": "Upload, list, and manage media resources."
+        },
+        {
+            "name": "Trash",
+            "description": "Deleted files wait in the trash for 30 days, where they can be restored or permanently deleted."
+        },
+        {
+            "name": "Media processing",
+            "description": "How new uploads are processed: WebP conversion and its quality, and thumbnail sizes."
+        },
+        {
+            "name": "Webhooks",
+            "description": "Endpoints that receive signed events when media processing finishes or fails."
+        }
+    ],
+    "paths": {
+        "/health": {
+            "get": {
+                "summary": "Status of the server",
+                "description": "Returns the status of the server and uptime",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "status": {
+                                            "type": "string",
+                                            "example": "ok"
+                                        },
+                                        "uptime": {
+                                            "type": "number",
+                                            "example": 12.345
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "operationId": "getHealth",
+                "security": []
+            }
+        },
+        "/settings/media/create": {
+            "post": {
+                "tags": ["Media processing"],
+                "summary": "Update Media Settings",
+                "description": "Change media processing settings: WebP and video streaming. Send only the fields to change. Apps start with videoStreaming off, and null sets hlsRenditions back to the default sizes. Applies to media sealed afterwards.",
+                "responses": {
+                    "200": {
+                        "description": "Settings updated successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "success"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     },
-                    "uptime": {
-                      "type": "number",
-                      "example": 12.345
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
                     }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "operationId": "getHealth",
-        "security": []
-      }
-    },
-    "/settings/media/create": {
-      "post": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Update Media Settings",
-        "description": "Update configuration for media processing.",
-        "responses": {
-          "200": {
-            "description": "Settings updated successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string",
-                      "example": "success"
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
                     }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaSettingsPayload"
+                            }
+                        }
+                    }
                 },
-                "example": {
-                  "error": "Bad Request"
-                }
-              }
+                "operationId": "updateMediaSettings"
             }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MediaSettingsPayload"
-              }
+        "/settings/media/get": {
+            "post": {
+                "tags": ["Media processing"],
+                "summary": "Get Media Settings",
+                "description": "Retrieve current media processing configuration.",
+                "responses": {
+                    "200": {
+                        "description": "Settings retrieved successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaSettings"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "getMediaSettings"
             }
-          }
         },
-        "operationId": "updateMediaSettings"
-      }
-    },
-    "/settings/media/get": {
-      "post": {
-        "tags": [
-          "Settings"
-        ],
-        "summary": "Get Media Settings",
-        "description": "Retrieve current media processing configuration.",
-        "responses": {
-          "200": {
-            "description": "Settings retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MediaSettings"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "More than one credential was sent, for example both a Bearer token and an API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+        "/settings/webhooks/create": {
+            "post": {
+                "tags": ["Webhooks"],
+                "summary": "Create a webhook endpoint",
+                "description": "Adds an endpoint that receives processing events, and returns its signing secret. The URL is checked: in production it must use https, and it must not resolve to a private or internal address.",
+                "responses": {
+                    "201": {
+                        "description": "Endpoint created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WebhookEndpoint"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "409": {
+                        "description": "The app has the most endpoints allowed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
                 },
-                "example": {
-                  "error": "credential_ambiguous",
-                  "error_description": "Exactly one credential mechanism is allowed."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateWebhookPayload"
+                            }
+                        }
+                    }
                 },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
+                "operationId": "createWebhook"
             }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "getMediaSettings"
-      }
-    },
-    "/media/signature/create": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Create Upload Signature",
-        "description": "Generate a signature for secure client-side uploads.",
-        "responses": {
-          "200": {
-            "description": "Signature generated successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SignatureResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+        "/settings/webhooks/get": {
+            "post": {
+                "tags": ["Webhooks"],
+                "summary": "List webhook endpoints",
+                "description": "Lists the app’s webhook endpoints. Signing secrets are not included, only their last characters (`secretHint`); read a secret with `POST /settings/webhooks/secret`.",
+                "responses": {
+                    "200": {
+                        "description": "The endpoints",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WebhookEndpointList"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
                 },
-                "example": {
-                  "error": "Bad Request"
-                }
-              }
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "listWebhooks"
             }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "createUploadSignature"
-      }
-    },
-    "/media/create": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Upload Media",
-        "description": "Upload a new media file. Use OAuth Bearer auth, API key auth from Authorize (`x-medialit-apikey`), or pass `x-medialit-signature` for this endpoint only.",
-        "parameters": [
-          {
-            "name": "x-medialit-signature",
-            "in": "header",
-            "description": "Upload Signature for secure client-side uploads",
-            "schema": {
-              "type": "string"
+        "/settings/webhooks/secret": {
+            "post": {
+                "tags": ["Webhooks"],
+                "summary": "Reveal a signing secret",
+                "description": "Returns the endpoint’s signing secret. Needs write access (`data:write`), like creating or rotating one, because the secret lets its holder sign webhooks.",
+                "responses": {
+                    "200": {
+                        "description": "The signing secret",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WebhookSecret"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookIdPayload"
+                            }
+                        }
+                    }
+                },
+                "operationId": "revealWebhookSecret"
+            }
+        },
+        "/settings/webhooks/update": {
+            "post": {
+                "tags": ["Webhooks"],
+                "summary": "Update a webhook endpoint",
+                "description": "Changes the URL, events or enabled flag, or rotates the signing secret. Fields left out keep their values. The response includes `secret` only when it was rotated.",
+                "responses": {
+                    "200": {
+                        "description": "The updated endpoint",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WebhookEndpoint"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateWebhookPayload"
+                            }
+                        }
+                    }
+                },
+                "operationId": "updateWebhook"
+            }
+        },
+        "/settings/webhooks/delete": {
+            "post": {
+                "tags": ["Webhooks"],
+                "summary": "Delete a webhook endpoint",
+                "description": "Removes the endpoint. Deliveries still queued for it are not sent.",
+                "responses": {
+                    "200": {
+                        "description": "Endpoint deleted",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "success"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookIdPayload"
+                            }
+                        }
+                    }
+                },
+                "operationId": "deleteWebhook"
+            }
+        },
+        "/settings/webhooks/test": {
+            "post": {
+                "tags": ["Webhooks"],
+                "summary": "Send a test event",
+                "description": "Sends a signed `webhook.test` event to the endpoint now. The result is only \"delivered\" or \"failed\", with the status code the endpoint answered or a generic error class.",
+                "responses": {
+                    "200": {
+                        "description": "What the endpoint did with the test event",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/WebhookTestResult"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/WebhookIdPayload"
+                            }
+                        }
+                    }
+                },
+                "operationId": "testWebhook"
+            }
+        },
+        "/media/signature/create": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "Create Upload Signature",
+                "description": "Generate a signature for secure client-side uploads.",
+                "responses": {
+                    "200": {
+                        "description": "Signature generated successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/SignatureResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "group": {
+                                        "type": "string",
+                                        "description": "The group of files uploaded with the signature. It wins over the group the upload sends."
+                                    },
+                                    "replaces": {
+                                        "type": "string",
+                                        "description": "The mediaId of a file the signature may replace. The upload must send replaces with this ID. A signature without it cannot replace files."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "operationId": "createUploadSignature"
+            }
+        },
+        "/media/{mediaId}/hls/{token}/master.m3u8": {
+            "get": {
+                "tags": ["Media"],
+                "summary": "HLS master playlist of private media",
+                "description": "The URL in `derivatives.hls.url` of a private video. No API key: the token in the path is the credential, valid for the length of the video plus an hour. Players fetch it themselves; clients never build this URL.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The master playlist (application/vnd.apple.mpegurl)"
+                    },
+                    "403": {
+                        "description": "Wrong or expired token"
+                    },
+                    "404": {
+                        "description": "No ready HLS for this media",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway"
+                    }
+                }
+            }
+        },
+        "/media/{mediaId}/hls/{token}/{rendition}/index.m3u8": {
+            "get": {
+                "tags": ["Media"],
+                "summary": "HLS rendition playlist of private media",
+                "description": "A rendition playlist the master playlist points to, with every segment as a signed storage URL that lasts as long as the token.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "name": "rendition",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The rendition playlist (application/vnd.apple.mpegurl)"
+                    },
+                    "403": {
+                        "description": "Wrong or expired token"
+                    },
+                    "404": {
+                        "description": "No such rendition, or no ready HLS",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "502": {
+                        "description": "Bad Gateway"
+                    }
+                }
+            }
+        },
+        "/media/create": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "Upload Media",
+                "description": "Upload a new media file. Use OAuth Bearer auth, API key auth from Authorize (`x-medialit-apikey`), or pass `x-medialit-signature` for this endpoint only.",
+                "parameters": [
+                    {
+                        "name": "content-length",
+                        "in": "header"
+                    },
+                    {
+                        "name": "x-medialit-signature",
+                        "in": "header",
+                        "description": "Upload Signature for secure client-side uploads",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": false
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The created Media object",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Invalid signature",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Invalid signature"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The upload keeps a unique path (sent with uniquePath, or its group starts with /), and a sealed file in the app is already at this group and file name (compared ignoring case). existing names that file.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PathTaken"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "Sent with replacesVersion, and the file to replace is no longer at that version",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Too many uploads in progress; retry after the Retry-After header"
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    },
+                    {
+                        "signatureAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "multipart/form-data": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "file": {
+                                        "type": "string",
+                                        "format": "binary"
+                                    },
+                                    "caption": {
+                                        "type": "string"
+                                    },
+                                    "access": {
+                                        "type": "string",
+                                        "enum": ["public", "private"]
+                                    },
+                                    "group": {
+                                        "type": "string"
+                                    },
+                                    "uniquePath": {
+                                        "type": "string",
+                                        "enum": ["true", "false"],
+                                        "description": "true keeps the file at a unique path: group is its folder, such as /photos/2026, and the file name its name. Always on when group starts with /. Fails with 409 when a sealed file in the app is already there, ignoring case."
+                                    },
+                                    "replaces": {
+                                        "type": "string",
+                                        "description": "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access, so caption, access, group and uniquePath are ignored. The new file must have the same extension. Sealing returns the replaced file."
+                                    },
+                                    "replacesVersion": {
+                                        "type": "string",
+                                        "description": "With replaces: replace the file only if it is still at this version, checked now and again at seal. Fails with 412 otherwise."
+                                    }
+                                },
+                                "required": ["file"]
+                            }
+                        }
+                    }
+                },
+                "operationId": "uploadMedia"
+            }
+        },
+        "/media/get/count": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "Get Media Count",
+                "description": "Get the total number of media files.",
+                "responses": {
+                    "200": {
+                        "description": "Count retrieved successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaCountResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "getMediaCount"
+            }
+        },
+        "/media/get/size": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "Get Total Size",
+                "description": "Get the total size of all media files in bytes.",
+                "responses": {
+                    "200": {
+                        "description": "Size retrieved successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaSizeResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "getMediaSize"
+            }
+        },
+        "/media/get/{mediaId}": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "Get Media Details",
+                "description": "Retrieve metadata for a specific media item.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Media details retrieved successfully. The ETag header is the version, such as \"3\".",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Media not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "getMediaDetails"
+            }
+        },
+        "/media/get": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "List Media",
+                "description": "List media files filtered by optional query payload.",
+                "responses": {
+                    "200": {
+                        "description": "List retrieved successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "array",
+                                    "items": {
+                                        "$ref": "#/components/schemas/MediaListItem"
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/GetMediaQuery"
+                            }
+                        }
+                    }
+                },
+                "operationId": "listMedia"
+            }
+        },
+        "/media/folders": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "List Folders",
+                "description": "The folders directly inside a folder, with how many files each holds. Folders come from the media groups: a file in `/photos/2026` puts `2026` inside `/photos`. To browse a folder, list its folders here and its files with POST /media/get and `subfolders: false`.",
+                "responses": {
+                    "200": {
+                        "description": "Folders listed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaFoldersResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaFoldersQuery"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/media/changes": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "List Media Changes",
+                "description": "What changed in the app since a cursor, for keeping a copy of its files in sync. Without a cursor, the feed starts with every sealed media. Changes come in the order they happened, and each comes once: an `upsert` carries the media as it is now, and a `delete` the path it left. Store the returned cursor and send it next time; while `hasMore` is true, ask again at once. A move to another path appears as a delete at the old path and an upsert at the new one. Deletes are kept for 30 days: an older cursor gets 410, and the client syncs again without a cursor.",
+                "responses": {
+                    "200": {
+                        "description": "Changes after the cursor, oldest first",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/MediaChangesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request, or the cursor is not one this endpoint returned",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "410": {
+                        "description": "The cursor is older than the retention window. Sync again from the start, without a cursor.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string",
+                                            "example": "cursor_expired"
+                                        },
+                                        "message": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/MediaChangesQuery"
+                            }
+                        }
+                    }
+                },
+                "operationId": "listMediaChanges"
+            }
+        },
+        "/media/seal/{mediaId}": {
+            "post": {
+                "tags": ["Media"],
+                "summary": "Seal Media",
+                "description": "Seal a temporary upload so it is kept. Public media is published to the public bucket. When the app has WebP on, JPEG and PNG images are converted to WebP first, and the response describes the WebP. Send `processing.useWebP: false` to keep an image exactly as uploaded, with the same bytes, SHA-256 and MIME type; it still gets a thumbnail. Sealing media that is already sealed returns it unchanged, and ignores `processing`. `processing` overrides the processing settings of the app for this upload only: a field left out uses the setting of the app.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The created Media object",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid processing settings (the media stays temporary), or more than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Not enough storage",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Media not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The media was uploaded with uniquePath, and another sealed file in the app is already at its group and file name (compared ignoring case), named in existing; or it replaces a file that is still processing or that another replacement is being sealed for. The media stays temporary.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "The media was uploaded with replacesVersion, and the file it replaces is no longer at that version. The media stays temporary.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Another request is sealing this media and did not finish in time. Retry after the number of seconds in Retry-After; the retry returns the sealed media.",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before retrying",
+                                "schema": {
+                                    "type": "integer",
+                                    "example": 1
+                                }
+                            }
+                        },
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "error": {
+                                            "type": "string"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "type": "object",
+                                "properties": {
+                                    "processing": {
+                                        "type": "object",
+                                        "additionalProperties": false,
+                                        "description": "Processing settings for this upload, instead of the settings of the app",
+                                        "properties": {
+                                            "videoStreaming": {
+                                                "type": "string",
+                                                "enum": ["off", "hls", "mp4"],
+                                                "description": "How this video is prepared for playback"
+                                            },
+                                            "generateCaptions": {
+                                                "type": "boolean",
+                                                "description": "Make captions for this video or audio file"
+                                            },
+                                            "useWebP": {
+                                                "type": "boolean",
+                                                "description": "Convert this JPEG or PNG image to WebP. false keeps the file exactly as uploaded"
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            "example": {
+                                "processing": {
+                                    "videoStreaming": "off"
+                                }
+                            }
+                        }
+                    }
+                },
+                "operationId": "sealMedia"
+            }
+        },
+        "/media/{mediaId}": {
+            "patch": {
+                "tags": ["Media"],
+                "summary": "Update Media",
+                "description": "Change the path (group and name) or caption of a sealed file. Its mediaId, URLs, content and access stay. A file uploaded with uniquePath keeps a unique path. To replace its content, upload a file with replaces set to its mediaId. A change goes up the version by one.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "if-match",
+                        "in": "header",
+                        "description": "Only change it if the file is still at this version: its version field, or the ETag of Get Media Details, as in '3'. An asterisk only checks that the file exists.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": false
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The updated Media object",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid fields, an invalid path, or a name with another extension",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "Media not found",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The file has a unique path, and another sealed file in the app is already at the new path (compared ignoring case); or a replacement or a conditional delete of the file is in progress",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "Sent with If-Match, and the file is no longer at that version, or is gone",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/UpdateMediaPayload"
+                            },
+                            "example": {
+                                "group": "/photos/2027",
+                                "name": "beach.jpg"
+                            }
+                        }
+                    }
+                },
+                "operationId": "updateMedia"
+            }
+        },
+        "/media/delete/{mediaId}": {
+            "delete": {
+                "tags": ["Media"],
+                "summary": "Delete Media",
+                "description": "Move a sealed file to the trash. It disappears from lists, counts and Get Media Details at once, its path is free, and the changes feed reports a delete. Its public URL stops serving at once, though a CDN can keep serving a cached copy until it expires. It still counts toward storage until it is permanently deleted: restore it or delete it from the trash, or it is permanently deleted after 30 days. An upload that was never sealed is permanently deleted at once.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "name": "if-match",
+                        "in": "header",
+                        "description": "Only delete it if the file is still at this version: its version field, or the ETag of Get Media Details, as in '3'. An asterisk only checks that the file exists.",
+                        "schema": {
+                            "type": "string"
+                        },
+                        "required": false
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Media deleted successfully",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "success"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "An If-Match that is not a version or an asterisk, or more than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "409": {
+                        "description": "A replacement of the file is being sealed",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "412": {
+                        "description": "Sent with If-Match, and the file is no longer at that version, or is gone",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PreconditionFailed"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "deleteMedia"
+            }
+        },
+        "/media/trash": {
+            "post": {
+                "tags": ["Trash"],
+                "summary": "List Trash",
+                "description": "The files in the app\\'s trash, most recently deleted first, with how many there are and how many bytes they take. Each is permanently deleted at deleteAt.",
+                "responses": {
+                    "200": {
+                        "description": "A page of the trash",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/TrashResponse"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Bad Request"
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "requestBody": {
+                    "required": false,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/TrashQuery"
+                            }
+                        }
+                    }
+                },
+                "operationId": "listTrash"
             },
-            "required": false
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The created Media object",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Media"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+            "delete": {
+                "tags": ["Trash"],
+                "summary": "Empty Trash",
+                "description": "Permanently delete every file in the app\\'s trash. This frees their storage and cannot be undone.",
+                "responses": {
+                    "200": {
+                        "description": "How many files were deleted, and how many could not be",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "deleted": {
+                                            "type": "integer",
+                                            "example": 12
+                                        },
+                                        "failed": {
+                                            "type": "integer",
+                                            "example": 0
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
                 },
-                "example": {
-                  "error": "Bad Request"
-                }
-              }
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "emptyTrash"
             }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Invalid signature",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Invalid signature"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
         },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          },
-          {
-            "signatureAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "multipart/form-data": {
-              "schema": {
+        "/media/trash/restore/{mediaId}": {
+            "post": {
+                "tags": ["Trash"],
+                "summary": "Restore Media",
+                "description": "Bring a file back from the trash with the same mediaId, URLs, group and name. Its version goes up by one, and the changes feed reports it as an upsert.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "The restored file. The ETag header is its version.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/Media"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "The trash has no such file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "The file asked for a unique path, and another file is there now; existing names it. Or another change to the file is in progress.",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/PathTaken"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "restoreMedia"
+            }
+        },
+        "/media/trash/delete/{mediaId}": {
+            "delete": {
+                "tags": ["Trash"],
+                "summary": "Delete From Trash",
+                "description": "Permanently delete a file in the trash. This frees its storage and cannot be undone.",
+                "parameters": [
+                    {
+                        "name": "mediaId",
+                        "in": "path",
+                        "required": true,
+                        "description": "ID of the media file",
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Permanently deleted",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {
+                                        "message": {
+                                            "type": "string",
+                                            "example": "success"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "More than one credential was sent, for example both a Bearer token and an API key",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "credential_ambiguous",
+                                    "error_description": "Exactly one credential mechanism is allowed."
+                                }
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Unauthorized"
+                                }
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden"
+                    },
+                    "404": {
+                        "description": "The trash has no such file",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Not Found"
+                                }
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Another change to the file is in progress",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Conflict"
+                                }
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ErrorResponse"
+                                },
+                                "example": {
+                                    "error": "Internal Server Error"
+                                }
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "bearerAuth": []
+                    },
+                    {
+                        "apiKeyAuth": []
+                    }
+                ],
+                "operationId": "deleteFromTrash"
+            }
+        }
+    },
+    "components": {
+        "securitySchemes": {
+            "apiKeyAuth": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "x-medialit-apikey"
+            },
+            "bearerAuth": {
+                "type": "http",
+                "scheme": "bearer",
+                "bearerFormat": "JWT"
+            },
+            "signatureAuth": {
+                "type": "apiKey",
+                "in": "header",
+                "name": "x-medialit-signature"
+            }
+        },
+        "schemas": {
+            "Media": {
                 "type": "object",
                 "properties": {
-                  "file": {
-                    "type": "string",
-                    "format": "binary"
-                  },
-                  "caption": {
-                    "type": "string"
-                  },
-                  "access": {
-                    "type": "string",
-                    "enum": [
-                      "public",
-                      "private"
-                    ]
-                  },
-                  "group": {
-                    "type": "string"
-                  }
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "originalFileName": {
+                        "type": "string"
+                    },
+                    "mimeType": {
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "nullable": true,
+                        "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                    },
+                    "uniquePath": {
+                        "type": "boolean",
+                        "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                    },
+                    "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                    },
+                    "access": {
+                        "type": "string",
+                        "enum": ["public", "private"]
+                    },
+                    "file": {
+                        "type": "string"
+                    },
+                    "thumbnail": {
+                        "type": "string"
+                    },
+                    "caption": {
+                        "type": "string"
+                    },
+                    "group": {
+                        "type": "string"
+                    },
+                    "processing": {
+                        "type": "object",
+                        "properties": {
+                            "status": {
+                                "type": "string",
+                                "enum": [
+                                    "pending",
+                                    "processing",
+                                    "ready",
+                                    "failed"
+                                ]
+                            },
+                            "error": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["status"],
+                        "additionalProperties": false
+                    },
+                    "derivatives": {
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": {
+                            "type": "object",
+                            "properties": {
+                                "status": {
+                                    "type": "string",
+                                    "enum": [
+                                        "queued",
+                                        "processing",
+                                        "ready",
+                                        "failed"
+                                    ]
+                                },
+                                "url": {
+                                    "type": "string"
+                                },
+                                "mimeType": {
+                                    "type": "string"
+                                },
+                                "size": {
+                                    "type": "number",
+                                    "format": "float"
+                                },
+                                "error": {
+                                    "type": "string"
+                                },
+                                "language": {
+                                    "type": "string"
+                                },
+                                "files": {
+                                    "type": "object",
+                                    "properties": {
+                                        "vtt": {
+                                            "type": "string"
+                                        },
+                                        "text": {
+                                            "type": "string"
+                                        },
+                                        "json": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": ["vtt", "text", "json"],
+                                    "additionalProperties": false
+                                }
+                            },
+                            "required": ["status"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "metadata": {
+                        "type": "object",
+                        "properties": {
+                            "kind": {
+                                "type": "string",
+                                "enum": ["video", "audio", "image"]
+                            },
+                            "durationSeconds": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "width": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "height": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "rotation": {
+                                "type": "number",
+                                "format": "float",
+                                "enum": [0, 90, 180, 270]
+                            },
+                            "frameRate": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "videoCodec": {
+                                "type": "string"
+                            },
+                            "audioCodec": {
+                                "type": "string"
+                            },
+                            "bitrate": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "sampleRate": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "channels": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "format": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["kind"],
+                        "additionalProperties": false,
+                        "nullable": true,
+                        "description": "Duration, size, codecs and format, read at seal. Null before seal or when the file couldn't be read."
+                    }
                 },
                 "required": [
-                  "file"
-                ]
-              }
-            }
-          }
-        },
-        "operationId": "uploadMedia"
-      }
-    },
-    "/media/get/count": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Get Media Count",
-        "description": "Get the total number of media files.",
-        "responses": {
-          "200": {
-            "description": "Count retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MediaCountResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "More than one credential was sent, for example both a Bearer token and an API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "credential_ambiguous",
-                  "error_description": "Exactly one credential mechanism is allowed."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "getMediaCount"
-      }
-    },
-    "/media/get/size": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Get Total Size",
-        "description": "Get the total size of all media files in bytes.",
-        "responses": {
-          "200": {
-            "description": "Size retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MediaSizeResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "More than one credential was sent, for example both a Bearer token and an API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "credential_ambiguous",
-                  "error_description": "Exactly one credential mechanism is allowed."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "getMediaSize"
-      }
-    },
-    "/media/get/{mediaId}": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Get Media Details",
-        "description": "Retrieve metadata for a specific media item.",
-        "parameters": [
-          {
-            "name": "mediaId",
-            "in": "path",
-            "required": true,
-            "description": "ID of the media file",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Media details retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Media"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "More than one credential was sent, for example both a Bearer token and an API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "credential_ambiguous",
-                  "error_description": "Exactly one credential mechanism is allowed."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Media not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Not Found"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "getMediaDetails"
-      }
-    },
-    "/media/get": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "List Media",
-        "description": "List media files filtered by optional query payload.",
-        "responses": {
-          "200": {
-            "description": "List retrieved successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/MediaListItem"
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Bad Request"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "requestBody": {
-          "required": false,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GetMediaQuery"
-              }
-            }
-          }
-        },
-        "operationId": "listMedia"
-      }
-    },
-    "/media/seal/{mediaId}": {
-      "post": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Seal Media",
-        "description": "Seal a media file (mark as processed/finalized).",
-        "parameters": [
-          {
-            "name": "mediaId",
-            "in": "path",
-            "required": true,
-            "description": "ID of the media file",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The created Media object",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Media"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "More than one credential was sent, for example both a Bearer token and an API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "credential_ambiguous",
-                  "error_description": "Exactly one credential mechanism is allowed."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Media not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Not Found"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "sealMedia"
-      }
-    },
-    "/media/delete/{mediaId}": {
-      "delete": {
-        "tags": [
-          "Media"
-        ],
-        "summary": "Delete Media",
-        "description": "Permanently delete a media file.",
-        "parameters": [
-          {
-            "name": "mediaId",
-            "in": "path",
-            "required": true,
-            "description": "ID of the media file",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Media deleted successfully",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "message": {
-                      "type": "string",
-                      "example": "success"
+                    "mediaId",
+                    "originalFileName",
+                    "mimeType",
+                    "size",
+                    "sha256",
+                    "uniquePath",
+                    "version",
+                    "access",
+                    "file",
+                    "processing",
+                    "derivatives"
+                ],
+                "additionalProperties": false
+            },
+            "MediaListItem": {
+                "type": "object",
+                "properties": {
+                    "mediaId": {
+                        "type": "string"
+                    },
+                    "originalFileName": {
+                        "type": "string"
+                    },
+                    "mimeType": {
+                        "type": "string"
+                    },
+                    "size": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$",
+                        "nullable": true,
+                        "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                    },
+                    "uniquePath": {
+                        "type": "boolean",
+                        "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                    },
+                    "version": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                    },
+                    "access": {
+                        "type": "string",
+                        "enum": ["public", "private"]
+                    },
+                    "thumbnail": {
+                        "type": "string"
+                    },
+                    "caption": {
+                        "type": "string"
+                    },
+                    "group": {
+                        "type": "string"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
                     }
-                  }
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "More than one credential was sent, for example both a Bearer token and an API key",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
                 },
-                "example": {
-                  "error": "credential_ambiguous",
-                  "error_description": "Exactly one credential mechanism is allowed."
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                "required": [
+                    "mediaId",
+                    "originalFileName",
+                    "mimeType",
+                    "size",
+                    "sha256",
+                    "uniquePath",
+                    "version",
+                    "access",
+                    "createdAt"
+                ],
+                "additionalProperties": false
+            },
+            "MediaSettings": {
+                "type": "object",
+                "properties": {
+                    "useWebP": {
+                        "type": "boolean"
+                    },
+                    "webpOutputQuality": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                    },
+                    "videoStreaming": {
+                        "type": "string",
+                        "enum": ["off", "hls", "mp4"]
+                    },
+                    "hlsRenditions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["1080p", "720p", "480p", "360p"]
+                        }
+                    },
+                    "generateCaptions": {
+                        "type": "boolean"
+                    },
+                    "captionsAvailable": {
+                        "type": "boolean",
+                        "description": "True when a transcription worker is running, so captions can be made"
+                    }
                 },
-                "example": {
-                  "error": "Unauthorized"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Internal Server Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
+                "additionalProperties": false
+            },
+            "MediaSettingsPayload": {
+                "type": "object",
+                "properties": {
+                    "useWebP": {
+                        "type": "boolean"
+                    },
+                    "webpOutputQuality": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100
+                    },
+                    "videoStreaming": {
+                        "type": "string",
+                        "enum": ["off", "hls", "mp4"]
+                    },
+                    "hlsRenditions": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["1080p", "720p", "480p", "360p"]
+                        },
+                        "minItems": 1,
+                        "nullable": true
+                    },
+                    "generateCaptions": {
+                        "type": "boolean"
+                    }
                 },
-                "example": {
-                  "error": "Internal Server Error"
-                }
-              }
+                "additionalProperties": false
+            },
+            "UploadMediaPayload": {
+                "type": "object",
+                "properties": {
+                    "caption": {
+                        "type": "string"
+                    },
+                    "access": {
+                        "type": "string",
+                        "enum": ["public", "private"]
+                    },
+                    "group": {
+                        "type": "string"
+                    },
+                    "uniquePath": {
+                        "type": "string",
+                        "enum": ["true", "false", "1", "0"],
+                        "description": "`true` keeps the file at a unique path: `group` is its folder, such as `/photos/2026`, and the file name its name. Both are checked and normalized, and the upload fails with 409 when a sealed file in the app is already at that path, ignoring case. Always on when `group` starts with `/`."
+                    },
+                    "replaces": {
+                        "type": "string",
+                        "maxLength": 64,
+                        "description": "The mediaId of a sealed file in the app whose content this upload replaces when it is sealed. The file keeps its mediaId, URLs, path, caption and access; the new file must have the same extension."
+                    },
+                    "replacesVersion": {
+                        "type": "string",
+                        "pattern": "^[1-9][0-9]{0,8}$",
+                        "description": "With `replaces`: the file's `version` this replacement is based on. The upload fails with 412 if the file has changed since, and so does the seal if it changes while the upload runs."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "GetMediaQuery": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "number",
+                        "format": "float",
+                        "minimum": 1
+                    },
+                    "limit": {
+                        "type": "number",
+                        "format": "float",
+                        "minimum": 1
+                    },
+                    "access": {
+                        "type": "string",
+                        "enum": ["public", "private"]
+                    },
+                    "group": {
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "type": "string",
+                        "minLength": 64,
+                        "maxLength": 64,
+                        "description": "Only media whose main file has this SHA-256 (hex), for example to check whether a file is already uploaded"
+                    },
+                    "folder": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "Only media whose group is this folder or a folder below it, such as `/photos` for `/photos` and `/photos/2026`, ignoring case. Unlike `group`, `/photos` doesn't match `/photos-old`. `/` matches every group that starts with `/`."
+                    },
+                    "subfolders": {
+                        "type": "boolean",
+                        "description": "With `false`, only media directly in `folder` (`/` when `folder` is left out), not in the folders below it, as a file browser shows a folder. List those folders with POST /media/folders. A group without a leading slash, such as `avatars`, counts as the folder `/avatars`.",
+                        "default": true
+                    }
+                },
+                "additionalProperties": false
+            },
+            "UpdateMediaPayload": {
+                "type": "object",
+                "properties": {
+                    "group": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "nullable": true,
+                        "description": "The new group. For a file with a unique path, its folder, such as `/photos/2026`; empty or null moves it to `/`."
+                    },
+                    "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 255,
+                        "description": "The new file name (`originalFileName`). It must keep the file's extension."
+                    },
+                    "caption": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The new caption; empty or null clears it."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "MediaChangesQuery": {
+                "type": "object",
+                "properties": {
+                    "cursor": {
+                        "type": "string",
+                        "maxLength": 2048,
+                        "description": "The cursor from the last response. Leave it out to start from the beginning: every sealed media, then what changes after"
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1000,
+                        "default": 100
+                    },
+                    "folder": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "Only changes in this folder or a folder below it, ignoring case, matched like the folder filter of POST /media/get"
+                    }
+                },
+                "additionalProperties": false
+            },
+            "MediaFoldersQuery": {
+                "type": "object",
+                "properties": {
+                    "folder": {
+                        "type": "string",
+                        "maxLength": 1024,
+                        "description": "The folder to look in, such as `/photos`; `/` (the default) for the top. Case is ignored.",
+                        "default": "/"
+                    }
+                },
+                "additionalProperties": false
+            },
+            "MediaFoldersResponse": {
+                "type": "object",
+                "properties": {
+                    "folder": {
+                        "type": "string",
+                        "description": "The folder listed, normalized, such as `/photos`"
+                    },
+                    "folders": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {
+                                    "type": "string",
+                                    "description": "The folder's name, such as `2026`"
+                                },
+                                "path": {
+                                    "type": "string",
+                                    "description": "The folder's path, such as `/photos/2026`: pass it as `folder` to look inside"
+                                },
+                                "files": {
+                                    "type": "integer",
+                                    "description": "Files in this folder and the folders below it"
+                                },
+                                "size": {
+                                    "type": "number",
+                                    "format": "float",
+                                    "description": "Their total size in bytes"
+                                }
+                            },
+                            "required": ["name", "path", "files", "size"],
+                            "additionalProperties": false
+                        },
+                        "description": "The folders directly inside it, by name. A folder exists while it holds a file; at most 1000 are listed."
+                    }
+                },
+                "required": ["folder", "folders"],
+                "additionalProperties": false
+            },
+            "TrashQuery": {
+                "type": "object",
+                "properties": {
+                    "page": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 100,
+                        "description": "Files per page, up to 100. Default 10."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "TrashResponse": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "mediaId": {
+                                    "type": "string"
+                                },
+                                "originalFileName": {
+                                    "type": "string"
+                                },
+                                "mimeType": {
+                                    "type": "string"
+                                },
+                                "size": {
+                                    "type": "number",
+                                    "format": "float"
+                                },
+                                "sha256": {
+                                    "type": "string",
+                                    "pattern": "^[0-9a-f]{64}$",
+                                    "nullable": true,
+                                    "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                                },
+                                "uniquePath": {
+                                    "type": "boolean",
+                                    "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                                },
+                                "version": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                                },
+                                "access": {
+                                    "type": "string",
+                                    "enum": ["public", "private"]
+                                },
+                                "caption": {
+                                    "type": "string"
+                                },
+                                "group": {
+                                    "type": "string"
+                                },
+                                "createdAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                },
+                                "thumbnail": {
+                                    "type": "string",
+                                    "description": "A signed URL of the thumbnail while the file is in the trash"
+                                },
+                                "trashedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                },
+                                "deleteAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "description": "When the file is permanently deleted"
+                                }
+                            },
+                            "required": [
+                                "mediaId",
+                                "originalFileName",
+                                "mimeType",
+                                "size",
+                                "sha256",
+                                "uniquePath",
+                                "version",
+                                "access",
+                                "createdAt",
+                                "trashedAt",
+                                "deleteAt"
+                            ],
+                            "additionalProperties": false
+                        }
+                    },
+                    "total": {
+                        "type": "integer",
+                        "description": "How many files the trash holds"
+                    },
+                    "size": {
+                        "type": "number",
+                        "format": "float",
+                        "description": "Bytes the trash takes, counted toward storage like other files"
+                    }
+                },
+                "required": ["items", "total", "size"],
+                "additionalProperties": false
+            },
+            "MediaChangesResponse": {
+                "type": "object",
+                "properties": {
+                    "changes": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "type": {
+                                    "type": "string",
+                                    "enum": ["upsert", "delete"]
+                                },
+                                "media": {
+                                    "type": "object",
+                                    "properties": {
+                                        "mediaId": {
+                                            "type": "string"
+                                        },
+                                        "originalFileName": {
+                                            "type": "string"
+                                        },
+                                        "mimeType": {
+                                            "type": "string"
+                                        },
+                                        "size": {
+                                            "type": "number",
+                                            "format": "float"
+                                        },
+                                        "sha256": {
+                                            "type": "string",
+                                            "pattern": "^[0-9a-f]{64}$",
+                                            "nullable": true,
+                                            "description": "SHA-256 of the main file's bytes, lowercase hex. Null until it is known: media uploaded before hashes were kept gets it from a background job. Changes when seal converts the file to WebP."
+                                        },
+                                        "uniquePath": {
+                                            "type": "boolean",
+                                            "description": "The file was uploaded with `uniquePath`: no other sealed file in the app has the same `group` and `originalFileName`, ignoring case."
+                                        },
+                                        "version": {
+                                            "type": "integer",
+                                            "minimum": 1,
+                                            "description": "Goes up by one each time the file's content is replaced or its group, name or caption changes. Send it back as `If-Match` (PATCH and delete) or `replacesVersion` (a replacement upload) to make the write fail with 412 if the file has changed since."
+                                        },
+                                        "access": {
+                                            "type": "string",
+                                            "enum": ["public", "private"]
+                                        },
+                                        "thumbnail": {
+                                            "type": "string"
+                                        },
+                                        "caption": {
+                                            "type": "string"
+                                        },
+                                        "group": {
+                                            "type": "string"
+                                        },
+                                        "createdAt": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        },
+                                        "updatedAt": {
+                                            "type": "string",
+                                            "format": "date-time"
+                                        }
+                                    },
+                                    "required": [
+                                        "mediaId",
+                                        "originalFileName",
+                                        "mimeType",
+                                        "size",
+                                        "sha256",
+                                        "uniquePath",
+                                        "version",
+                                        "access",
+                                        "createdAt",
+                                        "updatedAt"
+                                    ],
+                                    "additionalProperties": false,
+                                    "description": "For an upsert: the media as it is now. Its file and derivatives come from POST /media/get/{mediaId}."
+                                },
+                                "mediaId": {
+                                    "type": "string",
+                                    "description": "For a delete"
+                                },
+                                "group": {
+                                    "type": "string",
+                                    "description": "For a delete: the group the media left. Absent when it had none."
+                                },
+                                "originalFileName": {
+                                    "type": "string",
+                                    "description": "For a delete: the file name the media left"
+                                },
+                                "deletedAt": {
+                                    "type": "string",
+                                    "format": "date-time",
+                                    "description": "For a delete"
+                                }
+                            },
+                            "required": ["type"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "cursor": {
+                        "type": "string",
+                        "description": "Send this next time to get the changes after these"
+                    },
+                    "hasMore": {
+                        "type": "boolean",
+                        "description": "More changes follow; ask again at once with `cursor`"
+                    }
+                },
+                "required": ["changes", "cursor", "hasMore"],
+                "additionalProperties": false
+            },
+            "SignatureResponse": {
+                "type": "object",
+                "properties": {
+                    "signature": {
+                        "type": "string",
+                        "description": "HMAC signature for secure uploads"
+                    }
+                },
+                "required": ["signature"],
+                "additionalProperties": false
+            },
+            "MediaCountResponse": {
+                "type": "object",
+                "properties": {
+                    "count": {
+                        "type": "number",
+                        "format": "float"
+                    }
+                },
+                "required": ["count"],
+                "additionalProperties": false
+            },
+            "MediaSizeResponse": {
+                "type": "object",
+                "properties": {
+                    "storage": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "maxStorage": {
+                        "type": "number",
+                        "format": "float"
+                    },
+                    "processingMinutes": {
+                        "type": "object",
+                        "properties": {
+                            "used": {
+                                "type": "number",
+                                "format": "float"
+                            },
+                            "allowed": {
+                                "type": "number",
+                                "format": "float",
+                                "nullable": true,
+                                "description": "Null when there is no limit"
+                            }
+                        },
+                        "required": ["used", "allowed"],
+                        "additionalProperties": false,
+                        "description": "Video processing minutes this calendar month (UTC)"
+                    }
+                },
+                "required": ["storage", "maxStorage"],
+                "additionalProperties": false
+            },
+            "WebhookEndpoint": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "wh_V1StGXR8_Z5jdHi6B-myT"
+                    },
+                    "url": {
+                        "type": "string",
+                        "example": "https://example.com/hooks"
+                    },
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "media.processing.ready",
+                                "media.processing.failed",
+                                "media.captions.ready",
+                                "media.updated"
+                            ]
+                        },
+                        "minItems": 1,
+                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "secretHint": {
+                        "type": "string",
+                        "description": "The signing secret's last characters.",
+                        "example": "…LaSw"
+                    },
+                    "secret": {
+                        "type": "string",
+                        "description": "Signing secret (Standard Webhooks). Returned only when the endpoint is created or its secret rotated; read it with POST /settings/webhooks/secret.",
+                        "example": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "updatedAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "id",
+                    "url",
+                    "events",
+                    "enabled",
+                    "secretHint",
+                    "createdAt",
+                    "updatedAt"
+                ],
+                "additionalProperties": false
+            },
+            "WebhookEndpointList": {
+                "type": "object",
+                "properties": {
+                    "endpoints": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {
+                                    "type": "string",
+                                    "example": "wh_V1StGXR8_Z5jdHi6B-myT"
+                                },
+                                "url": {
+                                    "type": "string",
+                                    "example": "https://example.com/hooks"
+                                },
+                                "events": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "string",
+                                        "enum": [
+                                            "media.processing.ready",
+                                            "media.processing.failed",
+                                            "media.captions.ready",
+                                            "media.updated"
+                                        ]
+                                    },
+                                    "minItems": 1,
+                                    "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
+                                },
+                                "enabled": {
+                                    "type": "boolean"
+                                },
+                                "secretHint": {
+                                    "type": "string",
+                                    "description": "The signing secret's last characters.",
+                                    "example": "…LaSw"
+                                },
+                                "secret": {
+                                    "type": "string",
+                                    "description": "Signing secret (Standard Webhooks). Returned only when the endpoint is created or its secret rotated; read it with POST /settings/webhooks/secret.",
+                                    "example": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+                                },
+                                "createdAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                },
+                                "updatedAt": {
+                                    "type": "string",
+                                    "format": "date-time"
+                                }
+                            },
+                            "required": [
+                                "id",
+                                "url",
+                                "events",
+                                "enabled",
+                                "secretHint",
+                                "createdAt",
+                                "updatedAt"
+                            ],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["endpoints"],
+                "additionalProperties": false
+            },
+            "CreateWebhookPayload": {
+                "type": "object",
+                "properties": {
+                    "url": {
+                        "type": "string",
+                        "description": "Receiving URL. Must use https in production.",
+                        "example": "https://example.com/hooks"
+                    },
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "media.processing.ready",
+                                "media.processing.failed",
+                                "media.captions.ready",
+                                "media.updated"
+                            ]
+                        },
+                        "minItems": 1,
+                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
+                    },
+                    "enabled": {
+                        "type": "boolean",
+                        "description": "Defaults to true."
+                    }
+                },
+                "required": ["url"],
+                "additionalProperties": false
+            },
+            "UpdateWebhookPayload": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "wh_V1StGXR8_Z5jdHi6B-myT"
+                    },
+                    "url": {
+                        "type": "string"
+                    },
+                    "events": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": [
+                                "media.processing.ready",
+                                "media.processing.failed",
+                                "media.captions.ready",
+                                "media.updated"
+                            ]
+                        },
+                        "minItems": 1,
+                        "description": "Events to send. Defaults to media.processing.ready and media.processing.failed; media.captions.ready and media.updated are sent only to endpoints that list them."
+                    },
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "rotateSecret": {
+                        "type": "boolean",
+                        "description": "Replace the signing secret with a new one."
+                    }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            },
+            "WebhookIdPayload": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "wh_V1StGXR8_Z5jdHi6B-myT"
+                    }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+            },
+            "WebhookTestResult": {
+                "type": "object",
+                "properties": {
+                    "result": {
+                        "type": "string",
+                        "enum": ["delivered", "failed"]
+                    },
+                    "status": {
+                        "type": "integer",
+                        "description": "The HTTP status the endpoint answered."
+                    },
+                    "error": {
+                        "type": "string",
+                        "enum": [
+                            "timeout",
+                            "connection_failed",
+                            "tls_error",
+                            "blocked_address"
+                        ],
+                        "description": "Why no response came back."
+                    }
+                },
+                "required": ["result"],
+                "additionalProperties": false
+            },
+            "WebhookSecret": {
+                "type": "object",
+                "properties": {
+                    "id": {
+                        "type": "string",
+                        "example": "wh_V1StGXR8_Z5jdHi6B-myT"
+                    },
+                    "secret": {
+                        "type": "string",
+                        "example": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw"
+                    }
+                },
+                "required": ["id", "secret"],
+                "additionalProperties": false
+            },
+            "ErrorResponse": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "string",
+                        "example": "Unauthorized"
+                    }
+                },
+                "required": ["error"],
+                "additionalProperties": false
+            },
+            "PreconditionFailed": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "integer",
+                        "nullable": true,
+                        "description": "The file's version now; null when it no longer exists",
+                        "example": 4
+                    }
+                },
+                "required": ["error", "version"]
+            },
+            "PathTaken": {
+                "type": "object",
+                "properties": {
+                    "error": {
+                        "type": "string"
+                    },
+                    "existing": {
+                        "type": "object",
+                        "description": "The sealed file at the path, when it can be found",
+                        "properties": {
+                            "mediaId": {
+                                "type": "string"
+                            },
+                            "version": {
+                                "type": "integer"
+                            },
+                            "sha256": {
+                                "type": "string",
+                                "nullable": true
+                            }
+                        },
+                        "required": ["mediaId", "version", "sha256"]
+                    }
+                },
+                "required": ["error"]
             }
-          }
-        },
-        "security": [
-          {
-            "bearerAuth": []
-          },
-          {
-            "apiKeyAuth": []
-          }
-        ],
-        "operationId": "deleteMedia"
-      }
+        }
     }
-  },
-  "components": {
-    "securitySchemes": {
-      "apiKeyAuth": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "x-medialit-apikey"
-      },
-      "bearerAuth": {
-        "type": "http",
-        "scheme": "bearer",
-        "bearerFormat": "JWT"
-      },
-      "signatureAuth": {
-        "type": "apiKey",
-        "in": "header",
-        "name": "x-medialit-signature"
-      }
-    },
-    "schemas": {
-      "Media": {
-        "type": "object",
-        "properties": {
-          "mediaId": {
-            "type": "string"
-          },
-          "originalFileName": {
-            "type": "string"
-          },
-          "mimeType": {
-            "type": "string"
-          },
-          "size": {
-            "type": "number",
-            "format": "float"
-          },
-          "access": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "file": {
-            "type": "string"
-          },
-          "thumbnail": {
-            "type": "string"
-          },
-          "caption": {
-            "type": "string"
-          },
-          "group": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "mediaId",
-          "originalFileName",
-          "mimeType",
-          "size",
-          "access",
-          "file"
-        ],
-        "additionalProperties": false
-      },
-      "MediaListItem": {
-        "type": "object",
-        "properties": {
-          "mediaId": {
-            "type": "string"
-          },
-          "originalFileName": {
-            "type": "string"
-          },
-          "mimeType": {
-            "type": "string"
-          },
-          "size": {
-            "type": "number",
-            "format": "float"
-          },
-          "access": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "thumbnail": {
-            "type": "string"
-          },
-          "caption": {
-            "type": "string"
-          },
-          "group": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "mediaId",
-          "originalFileName",
-          "mimeType",
-          "size",
-          "access"
-        ],
-        "additionalProperties": false
-      },
-      "MediaSettings": {
-        "type": "object",
-        "properties": {
-          "useWebP": {
-            "type": "boolean"
-          },
-          "webpOutputQuality": {
-            "type": "number",
-            "format": "float",
-            "minimum": 0,
-            "maximum": 100
-          },
-          "thumbnailWidth": {
-            "type": "number",
-            "format": "float",
-            "minimum": 1
-          },
-          "thumbnailHeight": {
-            "type": "number",
-            "format": "float",
-            "minimum": 1
-          }
-        },
-        "additionalProperties": false
-      },
-      "MediaSettingsPayload": {
-        "type": "object",
-        "properties": {
-          "useWebP": {
-            "type": "boolean"
-          },
-          "webpOutputQuality": {
-            "type": "number",
-            "format": "float",
-            "minimum": 0,
-            "maximum": 100
-          },
-          "thumbnailWidth": {
-            "type": "number",
-            "format": "float",
-            "minimum": 1
-          },
-          "thumbnailHeight": {
-            "type": "number",
-            "format": "float",
-            "minimum": 1
-          }
-        },
-        "additionalProperties": false
-      },
-      "UploadMediaPayload": {
-        "type": "object",
-        "properties": {
-          "caption": {
-            "type": "string"
-          },
-          "access": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "group": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "GetMediaQuery": {
-        "type": "object",
-        "properties": {
-          "page": {
-            "type": "number",
-            "format": "float",
-            "minimum": 1
-          },
-          "limit": {
-            "type": "number",
-            "format": "float",
-            "minimum": 1
-          },
-          "access": {
-            "type": "string",
-            "enum": [
-              "public",
-              "private"
-            ]
-          },
-          "group": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "SignatureResponse": {
-        "type": "object",
-        "properties": {
-          "signature": {
-            "type": "string",
-            "description": "HMAC signature for secure uploads"
-          }
-        },
-        "required": [
-          "signature"
-        ],
-        "additionalProperties": false
-      },
-      "MediaCountResponse": {
-        "type": "object",
-        "properties": {
-          "count": {
-            "type": "number",
-            "format": "float"
-          }
-        },
-        "required": [
-          "count"
-        ],
-        "additionalProperties": false
-      },
-      "MediaSizeResponse": {
-        "type": "object",
-        "properties": {
-          "storage": {
-            "type": "number",
-            "format": "float"
-          },
-          "maxStorage": {
-            "type": "number",
-            "format": "float"
-          }
-        },
-        "required": [
-          "storage",
-          "maxStorage"
-        ],
-        "additionalProperties": false
-      },
-      "ErrorResponse": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string",
-            "example": "Unauthorized"
-          }
-        },
-        "required": [
-          "error"
-        ],
-        "additionalProperties": false
-      }
-    }
-  }
 }

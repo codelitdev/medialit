@@ -2,8 +2,6 @@
 
 > Create thumbnails from your image and video files for your Node.js based application.
 
-The generated thumbnails are going to be of `16:9` aspect ratio.
-
 For generating thumbnails, this package uses ffmpeg (for videos) utilities, so make sure that is installed on your machine before using this package.
 
 _Note: This module will always overwrite the thumbnail file, if already exists._
@@ -27,39 +25,24 @@ apt install ffmpeg
 
 ## Usage
 
-With default options
-
 ```
-const mt = require('@medialit/thumbnail')
+import thumbnail from "@medialit/thumbnail";
 
-mt.forImage(
-  './path/to/file.png',
-  './path/to/thumb.png')
-  .then(() => console.log('Success'), err => console.error(err))
+await thumbnail.forImage("./path/to/file.png", "./path/to/thumb.webp");
 ```
 
 ## API
 
-### forImage(source, destination, [options])
+### forImage(source, destination)
 
-**source**
+Makes a thumbnail of a local image file (PNG, JPEG, WebP or GIF): cropped to 16:9 from the center, at most 480 pixels tall.
 
-An absolute or relative path to the original image.
+### forVideo(source, destination)
 
-**destination**
+Makes a thumbnail of a video's first frame, 720 pixels tall. `source` is an `http(s)` URL; ffmpeg reads only the bytes it needs.
 
-An absolute or relative path to the thumbnail folder.
+### forVideoPoster(source, destination, { seekSeconds, signal })
 
-### forVideo(source, destination, [options])
+Makes a video's poster: from `seekSeconds` on, skips near-black frames and picks the most representative frame. Sized like `forVideo`.
 
-**source**
-
-An absolute or relative path to the original video.
-
-**destination**
-
-An absolute or relative path to the thumbnail folder.
-
-## Debugging
-
-Set the environment variable `DEBUG` to `true` to see logs.
+ffmpeg runs without a shell, in its own process group, and is killed after `THUMBNAIL_TIMEOUT_MS` (60 s).

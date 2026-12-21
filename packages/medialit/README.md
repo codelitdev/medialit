@@ -113,12 +113,29 @@ Uploads a file to MediaLit. Accepts file path, Buffer, or Readable stream.
     - `access`: 'public' | 'private' (default: 'private')
     - `caption`: Optional caption for the media
     - `group`: Optional group name to organize media
+    - `uniquePath`: Keep the file at a unique path: `group` is its folder, such as `/photos`, and `fileName` its name. Fails with 409 when a sealed file is already there, ignoring case
     - `fileName`: Name to store. Defaults to the file name for a path, otherwise `file`. Its extension sets the type.
     - `mimeType`: Overrides the type found from the file name
 
 #### Returns:
 
 - Promise resolving to the uploaded media object
+
+### `seal(mediaId: string, options?: SealOptions): Promise<Media>`
+
+Keeps a temporary upload. Uploads are temporary until sealed, and temporary files are deleted after 24 hours. Sealing a file that is already sealed returns it unchanged.
+
+#### Parameters:
+
+- `mediaId`: The ID of the media to seal
+- `options.processing`: Optional. Processing settings for this file, instead of the app's. Fields left out use the app's settings; ignored when the file is already sealed.
+    - `videoStreaming`: `"off"`, `"hls"` or `"mp4"`, what is made from this video
+    - `generateCaptions`: whether to make captions for this video or audio file
+    - `useWebP`: whether to convert this JPEG or PNG image to WebP. `false` keeps the file exactly as uploaded (same bytes, SHA-256 and MIME type); it still gets a thumbnail
+
+#### Returns:
+
+- `Promise<Media>`: The sealed media, with its final `file` URL
 
 ### `get(mediaId: string): Promise<Media>`
 
@@ -143,18 +160,28 @@ Lists media files with pagination and filtering options.
 - `filters` (optional):
     - `access`: Filter by 'public' or 'private' access
     - `group`: Filter by group name
+    - `folder`: List a folder and the folders below it, such as `/photos`, ignoring case
+    - `sha256`: Filter by the SHA-256 of the file (hex), to check whether a file is already uploaded
 
 #### Returns:
 
 - Promise resolving to an array of media objects
 
-### `delete(mediaId: string): Promise<void>`
+### `delete(mediaId: string, condition?: { ifVersion?: number | "*" }): Promise<void>`
 
-Deletes a media file.
+Moves a sealed file to the trash, where `restore()` brings it back for 30 days. An upload that was never sealed is permanently deleted.
 
 #### Parameters:
 
 - `mediaId`: ID of the media to delete
+- `condition.ifVersion` (optional): delete only if the file is still at this `version`. Otherwise it throws a `PreconditionFailedError` with the current `version`. `update()` and `replace()` take `ifVersion` too.
+
+### Trash
+
+- `listTrash(page?, limit?): Promise<Trash>`: deleted files, most recently deleted first, each with `trashedAt` and `deleteAt`, plus the trash's `total` and `size` in bytes. Files in the trash count toward storage.
+- `restore(mediaId): Promise<Media>`: brings a file back with the same ID and URLs. Fails when its unique path is taken now.
+- `deleteFromTrash(mediaId): Promise<void>`: permanently deletes a file in the trash.
+- `emptyTrash(): Promise<{ deleted: number; failed: number }>`: permanently deletes everything in the trash.
 
 ### `getCount(): Promise<number>`
 
@@ -175,6 +202,8 @@ Gets storage statistics.
     interface MediaStats {
         storage: number; // Current storage used in bytes
         maxStorage: number; // Maximum allowed storage in bytes
+        // Video processing minutes this month; allowed is null with no limit
+        processingMinutes?: { used: number; allowed: number | null };
     }
     ```
 
@@ -186,17 +215,29 @@ Gets the current media settings.
 
 - Promise resolving to a MediaSettings object
 
-### `updateSettings(settings: MediaSettings): Promise<void>`
+### `updateSettings(settings: MediaSettingsUpdate): Promise<void>`
 
-Updates the media settings.
+Updates the media settings. Pass only the fields to change; changes apply to files sealed afterwards.
 
 #### Parameters:
 
-- `settings`: A MediaSettings object:
+- `settings`:
     - `useWebP`: Whether to convert images to WebP format
-    - `webpOutputQuality`: Quality of WebP conversion (0-100)
-    - `thumbnailWidth`: Width of generated thumbnails
-    - `thumbnailHeight`: Height of generated thumbnails
+    - `webpOutputQuality`: Quality of WebP conversion (1-100, 80 when not set)
+    - `videoStreaming`: `"off"`, `"hls"` or `"mp4"`, what is made from sealed videos. Apps start `"off"`
+    - `hlsRenditions`: HLS sizes from `"1080p"`, `"720p"`, `"480p"` and `"360p"`, or `null` for the default sizes
+    - `generateCaptions`: make captions and a transcript for sealed videos and audio files. Apps start `false`. `getSettings` also returns `captionsAvailable`, `false` when the server has no transcription worker
+
+### Webhooks
+
+Webhook endpoints are told when processing of sealed media finishes (`media.processing.ready`) or fails (`media.processing.failed`). Requests are signed per [Standard Webhooks](https://www.standardwebhooks.com/) with the endpoint's `secret`.
+
+- `listWebhooks(): Promise<WebhookEndpoint[]>`: the app's endpoints. Secrets are left out; each has a `secretHint` (its last characters).
+- `revealWebhookSecret(id): Promise<string>`: an endpoint's signing secret. Needs write access.
+- `createWebhook({ url, events?, enabled? }): Promise<WebhookEndpoint>`: adds an endpoint and returns it with its `secret`. `events` defaults to every event. In production the URL must use `https`, and it may not point at a private or internal address.
+- `updateWebhook(id, { url?, events?, enabled?, rotateSecret? }): Promise<WebhookEndpoint>`: changes an endpoint. `rotateSecret: true` replaces its secret and returns the new one.
+- `deleteWebhook(id): Promise<void>`
+- `testWebhook(id): Promise<WebhookTestResult>`: sends a signed `webhook.test` event now. Returns `{ result: "delivered", status }` or `{ result: "failed" }` with a `status` or a generic `error` (`timeout`, `connection_failed`, `tls_error`, `blocked_address`).
 
 ### `getSignature(options?: { group?: string }): Promise<string>`
 
@@ -236,6 +277,8 @@ interface Media {
     originalFileName: string;
     mimeType: string;
     size: number;
+    /** SHA-256 of the file, lowercase hex. Null until it is known. */
+    sha256?: string | null;
     thumbnailGenerated: boolean;
     accessControl: "private" | "public";
     group?: string;
@@ -260,8 +303,6 @@ interface MediaStats {
 interface MediaSettings {
     useWebP?: boolean;
     webpOutputQuality?: number;
-    thumbnailWidth?: number;
-    thumbnailHeight?: number;
 }
 ```
 

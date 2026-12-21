@@ -10,12 +10,28 @@ import {
     mediaListItemResponseSchema,
     mediaCountResponseSchema,
     mediaSizeResponseSchema,
+    mediaChangesSchema,
+    mediaFoldersSchema,
+    mediaFoldersResponseSchema,
+    trashQuerySchema,
+    trashResponseSchema,
+    updateMediaSchema,
+    mediaChangesResponseSchema,
 } from "./media/schemas";
 import {
     mediaSettingsSchema,
     mediaSettingsResponseSchema,
 } from "./media-settings/schemas";
 import { signatureResponseSchema } from "./signature/schemas";
+import {
+    createWebhookSchema,
+    updateWebhookSchema,
+    webhookEndpointListSchema,
+    webhookEndpointSchema,
+    webhookIdSchema,
+    webhookSecretSchema,
+    webhookTestResultSchema,
+} from "./webhooks/schemas";
 
 const doc = {
     openapi: "3.0.3",
@@ -54,8 +70,19 @@ const doc = {
             description: "Upload, list, and manage media resources.",
         },
         {
-            name: "Settings",
-            description: "Manage media processing configuration.",
+            name: "Trash",
+            description:
+                "Deleted files wait in the trash for 30 days, where they can be restored or permanently deleted.",
+        },
+        {
+            name: "Media processing",
+            description:
+                "How new uploads are processed: WebP conversion and its quality, and thumbnail sizes.",
+        },
+        {
+            name: "Webhooks",
+            description:
+                "Endpoints that receive signed events when media processing finishes or fails.",
         },
     ],
     components: {
@@ -91,14 +118,26 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
         "get /health": "getHealth",
         "post /settings/media/create": "updateMediaSettings",
         "post /settings/media/get": "getMediaSettings",
+        "post /settings/webhooks/create": "createWebhook",
+        "post /settings/webhooks/get": "listWebhooks",
+        "post /settings/webhooks/secret": "revealWebhookSecret",
+        "post /settings/webhooks/update": "updateWebhook",
+        "post /settings/webhooks/delete": "deleteWebhook",
+        "post /settings/webhooks/test": "testWebhook",
         "post /media/signature/create": "createUploadSignature",
         "post /media/create": "uploadMedia",
         "post /media/get/count": "getMediaCount",
         "post /media/get/size": "getMediaSize",
         "post /media/get/{mediaId}": "getMediaDetails",
         "post /media/get": "listMedia",
+        "post /media/changes": "listMediaChanges",
         "post /media/seal/{mediaId}": "sealMedia",
+        "patch /media/{mediaId}": "updateMedia",
         "delete /media/delete/{mediaId}": "deleteMedia",
+        "post /media/trash": "listTrash",
+        "post /media/trash/restore/{mediaId}": "restoreMedia",
+        "delete /media/trash/delete/{mediaId}": "deleteFromTrash",
+        "delete /media/trash": "emptyTrash",
     };
 
     const errorDescriptionByStatus: Record<string, string> = {
@@ -118,9 +157,23 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
         MediaSettingsPayload: joiToSwagger(mediaSettingsSchema).swagger,
         UploadMediaPayload: joiToSwagger(uploadMediaSchema).swagger,
         GetMediaQuery: joiToSwagger(getMediaSchema).swagger,
+        UpdateMediaPayload: joiToSwagger(updateMediaSchema).swagger,
+        MediaChangesQuery: joiToSwagger(mediaChangesSchema).swagger,
+        MediaFoldersQuery: joiToSwagger(mediaFoldersSchema).swagger,
+        MediaFoldersResponse: joiToSwagger(mediaFoldersResponseSchema).swagger,
+        TrashQuery: joiToSwagger(trashQuerySchema).swagger,
+        TrashResponse: joiToSwagger(trashResponseSchema).swagger,
+        MediaChangesResponse: joiToSwagger(mediaChangesResponseSchema).swagger,
         SignatureResponse: joiToSwagger(signatureResponseSchema).swagger,
         MediaCountResponse: joiToSwagger(mediaCountResponseSchema).swagger,
         MediaSizeResponse: joiToSwagger(mediaSizeResponseSchema).swagger,
+        WebhookEndpoint: joiToSwagger(webhookEndpointSchema).swagger,
+        WebhookEndpointList: joiToSwagger(webhookEndpointListSchema).swagger,
+        CreateWebhookPayload: joiToSwagger(createWebhookSchema).swagger,
+        UpdateWebhookPayload: joiToSwagger(updateWebhookSchema).swagger,
+        WebhookIdPayload: joiToSwagger(webhookIdSchema).swagger,
+        WebhookTestResult: joiToSwagger(webhookTestResultSchema).swagger,
+        WebhookSecret: joiToSwagger(webhookSecretSchema).swagger,
         ErrorResponse: {
             type: "object",
             properties: {
@@ -132,11 +185,41 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
             required: ["error"],
             additionalProperties: false,
         },
+        PreconditionFailed: {
+            type: "object",
+            properties: {
+                error: { type: "string" },
+                version: {
+                    type: "integer",
+                    nullable: true,
+                    description:
+                        "The file's version now; null when it no longer exists",
+                    example: 4,
+                },
+            },
+            required: ["error", "version"],
+        },
+        PathTaken: {
+            type: "object",
+            properties: {
+                error: { type: "string" },
+                existing: {
+                    type: "object",
+                    description:
+                        "The sealed file at the path, when it can be found",
+                    properties: {
+                        mediaId: { type: "string" },
+                        version: { type: "integer" },
+                        sha256: { type: "string", nullable: true },
+                    },
+                    required: ["mediaId", "version", "sha256"],
+                },
+            },
+            required: ["error"],
+        },
     };
 
     if (content.paths) {
-        delete content.paths["/cleanup/temp"];
-        delete content.paths["/cleanup/tus"];
         delete content.paths["/mcp"];
         delete content.paths["/.well-known/oauth-authorization-server"];
         delete content.paths["/oauth/authorize"];
@@ -155,7 +238,6 @@ swaggerAutogen()(outputFile, routes, doc).then(() => {
                 apiPath.startsWith("/api/") ||
                 apiPath.startsWith("/oauth/") ||
                 apiPath.startsWith("/.well-known") ||
-                apiPath.startsWith("/cleanup/") ||
                 apiPath.startsWith("/payment/") ||
                 apiPath.startsWith("/webhooks/") ||
                 apiPath === "/mcp" ||

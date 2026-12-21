@@ -2,23 +2,24 @@ import { config as loadDotFile } from "dotenv";
 loadDotFile();
 
 import { checkDatabaseConnection } from "./config/db";
-import { closeMcpSessions } from "./mcp/routes";
+import { configureServerTimeouts } from "./server-timeouts";
+import { closeMcp } from "./mcp/routes";
 import logger, { shutdownObservability } from "./services/log";
-import { createUser, findByEmail } from "./user/queries";
-import { User } from "@medialit/models";
-import { getApiKeyByUserId } from "./apikey/queries";
+import { bootstrap, checkBootstrapConfig } from "./bootstrap";
 import { closeDb, getDb, seedWebOAuthClient } from "@/db";
 import { sql } from "drizzle-orm";
 import type { GracefulShutdown } from "@codelitdev/platform";
 import { apiReadiness, createApiShutdown } from "./lifecycle";
 
 import { spawn } from "child_process";
-import { cleanupTUSUploads } from "./tus/cleanup";
-import { cleanupExpiredTempUploads } from "./media/cleanup";
-import { HOUR_IN_SECONDS } from "./config/constants";
+import { startAlertChecks } from "./operations/alerts";
+import { apiAlertCheck } from "./operations/checks";
+import { pageDeps } from "./operations/setup";
 import { createMedialitAuth } from "./auth/better-auth";
+import { loginCaptchaConfig } from "./auth/options";
 import { createApp } from "./app";
 import { startBillingMaintenance } from "./billing/maintenance";
+import { checkStorageConfig } from "./config/check-env";
 
 let started = false;
 let shutdown: GracefulShutdown | undefined;
@@ -54,38 +55,43 @@ checkConfig()
         await seedWebOAuthClient({
             redirectUris: [`${webOrigin}/api/auth/callback/medialit`],
         });
-        if (process.env.EMAIL) {
-            await createAdminUser();
+        // Before listening: a bundled product must find its key working as
+        // soon as this API reports healthy.
+        try {
+            const result = await bootstrap();
+            if (result.key) {
+                logger.info(
+                    { appId: result.appId, outcome: result.key },
+                    "Bootstrap API key ready",
+                );
+            }
+        } catch (error) {
+            logger.error(
+                { error: error instanceof Error ? error.message : error },
+                "Bootstrap failed",
+            );
+            process.exit(1);
         }
         const stopBillingMaintenance = startBillingMaintenance();
         const server = app.listen(port, () => {
             started = true;
             logger.info(`Medialit server running at ${port}`);
         });
+        configureServerTimeouts(server);
 
-        // Setup background cleanup job for expired tus uploads
-        const tusCleanup = setInterval(
-            async () => {
-                await cleanupTUSUploads();
-            },
-            HOUR_IN_SECONDS, // 1 hour
-        );
-
-        // Setup background cleanup job for expired temp uploads
-        const tempCleanup = setInterval(
-            async () => {
-                await cleanupExpiredTempUploads();
-            },
-            HOUR_IN_SECONDS, // 1 hour
-        );
+        // Cleanup runs in the worker (src/worker.ts) as periodic jobs. The
+        // API pages when no worker is running.
+        const stopAlertChecks = startAlertChecks({
+            check: apiAlertCheck({ db: getDb(), logger }),
+            deps: pageDeps(getDb()),
+        });
 
         const apiShutdown = createApiShutdown({
             stopBackgroundJobs: async () => {
-                clearInterval(tusCleanup);
-                clearInterval(tempCleanup);
+                await stopAlertChecks();
                 await stopBillingMaintenance();
             },
-            closeMcpSessions,
+            closeMcp,
             closeServer: () =>
                 new Promise<void>((resolve, reject) => {
                     server.close((error) =>
@@ -113,22 +119,7 @@ checkConfig()
     });
 
 async function checkConfig() {
-    if (!process.env.DATABASE_URL) {
-        throw new Error("DATABASE_URL is not set");
-    }
-    if (!process.env.CLOUD_KEY || !process.env.CLOUD_SECRET) {
-        throw new Error(
-            "Cloud credentials (CLOUD_KEY and CLOUD_SECRET) are not set",
-        );
-    }
-    if (
-        !process.env.CLOUD_BUCKET_NAME ||
-        !process.env.CLOUD_PUBLIC_BUCKET_NAME
-    ) {
-        throw new Error(
-            "Cloud bucket name (CLOUD_BUCKET_NAME and CLOUD_PUBLIC_BUCKET_NAME) are not set",
-        );
-    }
+    checkStorageConfig();
     if (
         !process.env.CDN_ENDPOINT &&
         (!process.env.CLOUD_ENDPOINT || !process.env.CLOUD_ENDPOINT_PUBLIC)
@@ -137,6 +128,8 @@ async function checkConfig() {
             "If CDN_ENDPOINT is not set, both CLOUD_ENDPOINT and CLOUD_ENDPOINT_PUBLIC must be provided",
         );
     }
+    checkBootstrapConfig();
+    loginCaptchaConfig();
     if (
         !process.env.BETTER_AUTH_SECRET ||
         Buffer.byteLength(process.env.BETTER_AUTH_SECRET, "utf8") < 32
@@ -174,21 +167,5 @@ async function checkDependencies() {
     } catch (error: any) {
         logger.error({ error: error.message });
         process.exit(1);
-    }
-}
-
-async function createAdminUser() {
-    try {
-        const email = process.env.EMAIL!.toLowerCase();
-        const user: User | null = await findByEmail(email);
-
-        if (!user) {
-            const user = await createUser(email);
-            const keys = await getApiKeyByUserId(user.id);
-            const firstKey = Array.isArray(keys) ? keys[0] : keys;
-            logger.info({ apiKey: firstKey?.key }, "Admin user created");
-        }
-    } catch (error) {
-        logger.error({ error }, "Failed to create admin user");
     }
 }

@@ -43,12 +43,17 @@ Uploads are temporary until your backend seals them with `medialit.seal(mediaId)
 | `access`            | `"public" \| "private"`                               | Defaults to `private`.                                       |
 | `caption`           | `string`                                              |                                                              |
 | `fileName`          | `string`                                              | Required for a `Blob` that is not a `File`.                  |
-| `chunkSize`         | `number`                                              | Bytes per request. Defaults to one request.                  |
+| `uniquePath`        | `boolean`                                             | Unique path: the signature's group is the folder.            |
+| `replaces`          | `string`                                              | The `mediaId` of a sealed file this upload replaces.         |
+| `replacesVersion`   | `number`                                              | With `replaces`: only if the file is still at this version.  |
+| `chunkSize`         | `number`                                              | Bytes per request. Defaults to 48 MiB.                       |
 | `retryDelays`       | `number[]`                                            | Milliseconds before each retry.                              |
 | `resume`            | `boolean`                                             | Defaults to `true`.                                          |
+| `urlStorage`        | tus-js-client `UrlStorage`                            | Where unfinished uploads are kept. Needed in React Native.   |
+| `fingerprint`       | `(file, options) => Promise<string \| null>`          | The key an upload is kept under in `urlStorage`.             |
 | `signal`            | `AbortSignal`                                         | Cancels the upload.                                          |
 | `onProgress`        | `({ bytesUploaded, bytesTotal, percentage }) => void` |                                                              |
 
 ## Errors
 
-Failures reject with `MediaLitUploadError`. Its `message` is MediaLit's reason (for example a file over your plan's limit) and `status` is the HTTP status when there was one. Cancelling rejects with `UploadAbortedError`.
+Failures reject with `MediaLitUploadError`. Its `message` is MediaLit's reason (for example a file over your plan's limit) and `status` is the HTTP status when there was one: `412` when the file to replace has changed since `replacesVersion`. Cancelling rejects with `UploadAbortedError`.

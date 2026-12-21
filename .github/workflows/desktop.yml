@@ -1,0 +1,72 @@
+name: Desktop
+
+# Builds the desktop app (the Tauri shell and its sync sidecar) on Windows
+# and macOS, so a change that only works on one of them is caught here.
+
+on:
+    pull_request:
+        paths:
+            - "apps/desktop/**"
+            - "packages/sync-core/**"
+            - "packages/auth/**"
+            - "packages/uploader/**"
+            - ".github/workflows/desktop.yml"
+    push:
+        branches: [main]
+        paths:
+            - "apps/desktop/**"
+            - "packages/sync-core/**"
+            - "packages/auth/**"
+            - "packages/uploader/**"
+            - ".github/workflows/desktop.yml"
+
+concurrency:
+    group: desktop-${{ github.ref }}
+    cancel-in-progress: true
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        strategy:
+            fail-fast: false
+            matrix:
+                os: [windows-latest, macos-latest]
+        runs-on: ${{ matrix.os }}
+        timeout-minutes: 40
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: clippy
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri
+
+            - run: bun install --frozen-lockfile
+
+            - name: Test the sidecar and the window's helpers
+              run: bun --filter @medialit/desktop test
+
+            - name: Build the sidecar and the window
+              working-directory: apps/desktop
+              run: |
+                  bun run build:sidecar
+                  bun run build:ui
+
+            - name: Lint and test the shell
+              working-directory: apps/desktop/src-tauri
+              run: |
+                  cargo clippy --all-targets -- -D warnings
+                  cargo test
+
+            - name: Build the app
+              working-directory: apps/desktop
+              run: bun x tauri build --debug --no-bundle

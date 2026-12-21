@@ -3,12 +3,19 @@ import Joi from "joi";
 import logger from "../services/log";
 import * as preSignedUrlService from "./service";
 
-function validatePresigningOptions(req: Request): Joi.ValidationResult {
+/* Checks the options a signature can carry. Shared by the API-key route
+   and the dashboard's session route. */
+export function validatePresigningOptions(
+    body: Request["body"],
+): Joi.ValidationResult {
     const uploadSchema = Joi.object({
         group: Joi.string().optional(),
+        replaces: Joi.string().trim().min(1).max(64).optional(),
     });
-    const { group } = req.body;
-    return uploadSchema.validate({ group });
+    return uploadSchema.validate({
+        group: body?.group,
+        replaces: body?.replaces,
+    });
 }
 
 export async function getSignature(
@@ -16,7 +23,7 @@ export async function getSignature(
     res: any,
     next: (...args: any[]) => void,
 ) {
-    const { error } = validatePresigningOptions(req);
+    const { error } = validatePresigningOptions(req.body);
     if (error) {
         return res.status(400).json({ error: error.message });
     }
@@ -24,8 +31,10 @@ export async function getSignature(
     try {
         const signature = await preSignedUrlService.generateSignature({
             userId: req.user.id,
-            apikey: req.apikey,
+            appId: req.appId,
+            apiKeyId: req.apiKeyId,
             group: req.body.group,
+            replacesMediaId: req.body.replaces,
         });
         return res.status(200).json({ signature });
     } catch (err: any) {

@@ -6,8 +6,8 @@
 
 **Storage for agents, apps and humans.**
 
-Upload, store and serve files on any S3-compatible storage, through a REST API,<br />
-a drop-in React uploader, an MCP server, a CLI and a dashboard.
+Upload, store, optimize and stream files on any S3-compatible storage, through a REST API,<br />
+a drop-in React uploader and video player, an MCP server, a CLI and a dashboard.
 
 [![npm](https://img.shields.io/npm/v/medialit?label=medialit)](https://www.npmjs.com/package/medialit)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](./LICENSE.md)
@@ -15,7 +15,7 @@ a drop-in React uploader, an MCP server, a CLI and a dashboard.
 [![Integration tests](https://github.com/codelitdev/medialit/actions/workflows/integration-tests.yml/badge.svg)](https://github.com/codelitdev/medialit/actions/workflows/integration-tests.yml)
 [![Code quality](https://github.com/codelitdev/medialit/actions/workflows/code-quality.yaml/badge.svg)](https://github.com/codelitdev/medialit/actions/workflows/code-quality.yaml)
 
-[Website](https://medialit.cloud) · [Docs](https://docs.medialit.cloud) · [Quick start](https://docs.medialit.cloud/quick-start) · [Self-hosting](https://docs.medialit.cloud/self-hosting)
+[Website](https://medialit.cloud) · [Docs](https://medialit.cloud/docs) · [Quick start](https://medialit.cloud/docs/quick-start) · [Self-hosting](https://medialit.cloud/docs/self-hosting)
 
 </div>
 
@@ -23,13 +23,15 @@ a drop-in React uploader, an MCP server, a CLI and a dashboard.
 
 ## Why MediaLit
 
-Object storage only stores bytes. To use it for uploads in a real app you also need presigned URLs, bucket policies, CORS, thumbnails, a database of what you stored, and a way to clean up files nobody uses. MediaLit is that layer, and it gives apps, AI agents and people one place to work on the same files.
+Object storage only stores bytes. To use it for uploads in a real app you also need presigned URLs, bucket policies, CORS, thumbnails, video encoding, a database of what you stored, and a way to clean up files nobody uses. MediaLit is that layer, and it gives apps, AI agents and people one place to work on the same files.
 
 - **Uploads straight from the browser.** Your server hands out a short-lived signature, so your API key never reaches the browser. Large files upload in resumable chunks.
 - **No orphaned files.** Uploads stay temporary until you seal them, and MediaLit deletes the ones nobody keeps.
 - **Built for agents.** Claude, ChatGPT, Cursor and any MCP client can save and share files over OAuth. Coding agents can run the CLI.
-- **Public and private files,** thumbnails for images and videos, optional WebP conversion, and quotas.
-- **Open source and portable.** Everything that runs [medialit.cloud](https://medialit.cloud) is in this repository. Self-host it on AWS S3, Cloudflare R2, MinIO or any S3-compatible storage, with the same API.
+- **Images and videos ready for the web.** Images and videos get thumbnails when they're uploaded, and a sealed video gets a poster picked from the video, skipping dark frames. Each app can convert images to WebP, and turn videos into an MP4 optimized for the web or HLS streams that adapt to the viewer's connection.
+- **Know when a file is ready.** Media reports its processing status and metadata such as duration, dimensions and codecs, and signed webhooks tell your server when processing finishes or fails.
+- **Public and private files,** with signed links for private videos and streams, and quotas.
+- **Open source and portable.** Everything that runs [medialit.cloud](https://medialit.cloud) is in this repository. Self-host it on AWS S3, Cloudflare R2, RustFS, MinIO or any S3-compatible storage, with the same API.
 
 MediaLit is the file backend for [CourseLit](https://courselit.app) and more.
 
@@ -64,49 +66,143 @@ export const POST = createSignatureHandler({
 });
 ```
 
+Play a video with the best version MediaLit made of it, HLS, web MP4 or the original:
+
+```tsx
+import { MediaLitVideo } from "@medialit/react";
+
+// `media` comes from your server: medialit.get(mediaId) with the Node.js SDK.
+<MediaLitVideo media={media} width={640} />;
+```
+
 Connect an AI agent: add `https://api.medialit.cloud/mcp` as a remote MCP server in your client and sign in.
 
-See the [docs](https://docs.medialit.cloud) for the full guides, the [REST API](https://docs.medialit.cloud/api/uploadMedia) and [self-hosting](https://docs.medialit.cloud/self-hosting).
+See the [docs](https://medialit.cloud/docs) for the full guides, the [REST API](https://medialit.cloud/docs/api/upload-media) and [self-hosting](https://medialit.cloud/docs/self-hosting).
+
+## How it works
+
+### The pieces
+
+The API owns all product behavior. Every client, including the dashboard, goes through it. The worker runs the slow work in the background: it picks up jobs the API queues in PostgreSQL, so uploads and seals return quickly.
+
+```mermaid
+flowchart TB
+    subgraph clients["Clients"]
+        browser["Your web app<br/>@medialit/react"]
+        server["Your server<br/>medialit SDK"]
+        agent["AI agents<br/>MCP"]
+        cli["medialit CLI"]
+        web["Dashboard<br/>apps/web"]
+    end
+
+    api["API<br/>apps/api"]
+    db[("PostgreSQL<br/>media, settings, job queue")]
+    worker["Worker<br/>apps/api"]
+
+    subgraph storage["S3-compatible storage"]
+        private[("Private bucket")]
+        public[("Public bucket / CDN")]
+    end
+
+    hook["Your webhook endpoint"]
+
+    browser & server & agent & cli & web --> api
+    api -- "media records, queued jobs" --> db
+    api -- "uploads, thumbnails, WebP" --> private
+    db -- "new jobs" --> worker
+    worker -- "posters, MP4, HLS" --> private
+    worker -- "publishes public files" --> public
+    worker -- "signed webhooks" --> hook
+```
+
+Browsers and players load public files straight from the public bucket or your CDN, and private files through short-lived signed links.
+
+### Uploading a file
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant B as Browser<br/>(MediaLitUploader)
+    participant S as Your server<br/>(medialit SDK)
+    participant A as MediaLit API
+    participant Q as PostgreSQL<br/>(job queue)
+    participant W as Worker
+    participant St as Storage
+
+    B->>S: Ask for an upload signature
+    S->>A: Create a signature (API key)
+    A-->>S: Short-lived signature
+    S-->>B: Signature
+    B->>A: Upload the file with the signature<br/>(form data, or resumable chunks)
+    A->>St: Stream the file to the private bucket
+    A->>St: Save a thumbnail
+    A-->>B: mediaId, temporary
+    B->>S: Here is the mediaId
+    S->>A: Seal mediaId (API key)
+    A->>A: Read metadata, convert to WebP if the app asks
+    A->>Q: Queue jobs: publish, video poster, MP4 or HLS
+    A-->>S: Media, processing
+    Q-->>W: New jobs
+    W->>St: Make posters and video, publish public files
+    W->>Q: Mark the media ready
+    W->>S: Webhook: media.processing.ready
+    S->>A: Get media
+    A-->>S: Media with URLs for each derivative
+    S-->>B: Media
+    Note over B: Show it with MediaLitVideo<br/>or an img tag
+```
 
 ## Packages
 
-| Package                                                     | Description                                               | Version                                                                                                                       |
-| ----------------------------------------------------------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [`medialit`](packages/medialit)                             | Node.js SDK                                               | [![npm](https://img.shields.io/npm/v/medialit)](https://www.npmjs.com/package/medialit)                                       |
-| [`@medialit/react`](packages/react)                         | `MediaLitUploader` component and `useMediaLitUpload` hook | [![npm](https://img.shields.io/npm/v/@medialit/react)](https://www.npmjs.com/package/@medialit/react)                         |
-| [`@medialit/uploader`](packages/uploader)                   | Resumable uploads from the browser or Node.js             | [![npm](https://img.shields.io/npm/v/@medialit/uploader)](https://www.npmjs.com/package/@medialit/uploader)                   |
-| [`@medialit/cli`](packages/cli)                             | The `medialit` command                                    | [![npm](https://img.shields.io/npm/v/@medialit/cli)](https://www.npmjs.com/package/@medialit/cli)                             |
-| [`@medialit/integration-tests`](packages/integration-tests) | Integration tests and a production synthetic check        | [![npm](https://img.shields.io/npm/v/@medialit/integration-tests)](https://www.npmjs.com/package/@medialit/integration-tests) |
+| Package                                                     | Description                                                 | Version                                                                                                                       |
+| ----------------------------------------------------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [`medialit`](packages/medialit)                             | Node.js SDK                                                 | [![npm](https://img.shields.io/npm/v/medialit)](https://www.npmjs.com/package/medialit)                                       |
+| [`@medialit/react`](packages/react)                         | `MediaLitUploader`, `useMediaLitUpload` and `MediaLitVideo` | [![npm](https://img.shields.io/npm/v/@medialit/react)](https://www.npmjs.com/package/@medialit/react)                         |
+| [`@medialit/uploader`](packages/uploader)                   | Resumable uploads from the browser or Node.js               | [![npm](https://img.shields.io/npm/v/@medialit/uploader)](https://www.npmjs.com/package/@medialit/uploader)                   |
+| [`@medialit/cli`](packages/cli)                             | The `medialit` command                                      | [![npm](https://img.shields.io/npm/v/@medialit/cli)](https://www.npmjs.com/package/@medialit/cli)                             |
+| [`@medialit/integration-tests`](packages/integration-tests) | Integration tests and a production synthetic check          | [![npm](https://img.shields.io/npm/v/@medialit/integration-tests)](https://www.npmjs.com/package/@medialit/integration-tests) |
 
-The repository also contains the API (`apps/api`), which owns all product behavior; the dashboard (`apps/web`), a thin client over the API; and the docs site (`apps/docs`).
+The repository also contains the API and its worker (`apps/api`) and the dashboard (`apps/web`). The docs live in `frontlit/docs` and publish to [medialit.cloud/docs](https://medialit.cloud/docs) through FrontLit.
 
 ## Self-hosting
 
-MediaLit needs PostgreSQL and two S3-compatible buckets, one private and one public. The [self-hosting guide](https://docs.medialit.cloud/self-hosting) covers AWS S3 with CloudFront, Cloudflare R2 and MinIO, along with upload limits and monitoring.
+MediaLit needs PostgreSQL, two S3-compatible buckets (one private and one public), and the [worker](https://medialit.cloud/docs/self-hosting#run-the-worker) next to the API. The [self-hosting guide](https://medialit.cloud/docs/self-hosting) covers AWS S3 with CloudFront, Cloudflare R2, RustFS and MinIO, along with upload limits and monitoring.
 
-Upgrading from v0.4.0? v0.5.0 replaces MongoDB with PostgreSQL. Follow the [upgrade guide](https://docs.medialit.cloud/upgrade-from-v0-4-0-to-v0-5-0).
+To stream video, give the worker [room to encode](https://medialit.cloud/docs/self-hosting#size-the-worker-for-video) and let browsers [read video segments](https://medialit.cloud/docs/self-hosting#allow-players-to-read-video-segments) from your storage with a CORS rule.
+
+MediaLit streams uploads into the private bucket as S3 multipart uploads, so the bucket needs a lifecycle rule that aborts incomplete multipart uploads. The guide shows how to [set it up](https://medialit.cloud/docs/self-hosting#clean-up-unfinished-uploads).
+
+Upgrading? Follow the guide for each version you pass:
+
+- [Move from the bundled MinIO to RustFS](https://medialit.cloud/docs/move-from-minio-to-rustfs): for Docker Compose setups that store files in the bundled MinIO, before taking the new `docker-compose.yml`
+- [v0.9.x to v0.10.0](https://medialit.cloud/docs/upgrade-from-v0-9-x-to-v0-10-0): folder sync, a trash for deleted files and unique paths in folders
+- [v0.8.x to v0.9.0](https://medialit.cloud/docs/upgrade-from-v0-8-x-to-v0-9-0): video posters, MP4 for the web and HLS streaming, which need a bigger worker
+- [v0.7.x to v0.8.0](https://medialit.cloud/docs/upgrade-from-v0-7-x-to-v0-8-0): a worker service runs background jobs
+- [v0.6.x to v0.7.0](https://medialit.cloud/docs/upgrade-from-v0-6-x-to-v0-7-0): uploads stream to your bucket, which needs the lifecycle rule
+- [v0.5.x to v0.6.0](https://medialit.cloud/docs/upgrade-from-v0-5-x-to-v0-6-0): API keys are stored as hashes
+- [v0.4.0 to v0.5.0](https://medialit.cloud/docs/upgrade-from-v0-4-0-to-v0-5-0): PostgreSQL replaces MongoDB
 
 ## Development
 
-**Requirements:** [Bun](https://bun.sh) 1.4.1, Docker, and `ffmpeg` and `webp` for thumbnails and image conversion. We develop on Linux; on Windows, use WSL.
+**Requirements:** [Bun](https://bun.sh) 1.4.4, Docker, `ffmpeg` for thumbnails, posters and video encoding, and `webp` for image conversion. We develop on Linux; on Windows, use WSL.
 
 ```bash
 sudo apt install ffmpeg webp
 bun install
 
-# Postgres, MinIO and Mailpit. The API and dashboard run on your machine.
+# Postgres, RustFS (S3 storage) and Mailpit. The API and dashboard run on your machine.
 docker compose -f docker-compose.local.yml up -d
 
 # Configure the API (set EMAIL to your address) and create its tables.
 cp apps/api/.env.example apps/api/.env
 bun --filter @medialit/api db:migrate
 
-bun --filter @medialit/api dev   # API on http://localhost:8000
-bun --filter @medialit/web dev   # Dashboard on http://localhost:3000
-bun run dev:docs                 # Docs on http://localhost:3008
+bun --filter @medialit/api dev          # API on http://localhost:8000
+bun --filter @medialit/api dev:worker   # Worker: background jobs
+bun --filter @medialit/web dev          # Dashboard on http://localhost:3000
 ```
 
-On its first start, the API creates a user for `EMAIL` and a default app, and logs the app's API key (`"msg":"Admin user created"`). Keep it private: anyone with it can upload to your instance. Sign in to the dashboard with `EMAIL`; the code arrives in Mailpit at <http://127.0.0.1:8025>. The MinIO console is at <http://127.0.0.1:9001> (`medialit` / `medialit-secret`).
+Without the worker, sealed files don't get their posters, MP4 or HLS, public files aren't published, and webhooks aren't sent. On its first start, the API creates a user for `EMAIL` and a default app. Sign in to the dashboard with `EMAIL`; the code arrives in Mailpit at <http://127.0.0.1:8025>. Create an API key in the app's settings, or set `MEDIALIT_BOOTSTRAP_API_KEY` in `apps/api/.env` to have the API create one at startup. The RustFS console is at <http://127.0.0.1:9001/rustfs/console/> (`medialit` / `medialit-secret`).
 
 If you run the dashboard on another port, set `WEB_ORIGIN` in `apps/api/.env` to match, or sign-in redirects fail.
 
@@ -114,10 +210,10 @@ If you run the dashboard on another port, set `WEB_ORIGIN` in `apps/api/.env` to
 
 ```bash
 bun run test                    # Unit tests
-bun run test:integration:stack  # REST, MCP and CLI suites against a fresh stack
+bun run test:integration:stack  # REST, WebP, video, MCP and CLI suites against a fresh stack
 ```
 
-`test:integration:stack` is the check every pull request must pass. It starts its own Postgres, MinIO, Mailpit and API on separate ports, so it doesn't touch your dev stack. To run the suites against an API that's already running:
+`test:integration:stack` is the check every pull request must pass. It starts its own Postgres, RustFS, Mailpit, API and worker on separate ports, so it doesn't touch your dev stack. To run the suites against an API that's already running:
 
 ```bash
 MEDIALIT_APIKEY=... MEDIALIT_SERVER=localhost:8000 bun run test:integration
@@ -138,6 +234,11 @@ Questions are welcome on [Discord](https://discord.gg/AysdDP4wxe) or in [GitHub 
 
 Please don't report security issues in public issues. Report them privately through [GitHub's security advisories](https://github.com/codelitdev/medialit/security/advisories/new).
 
-## License
+## Licensing
 
-MediaLit is licensed under the [GNU Affero General Public License v3.0](./LICENSE.md).
+MediaLit is split into two licenses:
+
+- **AGPL-3.0-or-later** covers the server (`apps/api`), the dashboard (`apps/web`) and internal tooling. If you run a modified MediaLit as a hosted service, you must share your changes under the same license. Self-hosting is free.
+- **MIT** covers the client packages you embed in your own products: `medialit`, `@medialit/react`, `@medialit/uploader`, and `@medialit/cli`. Each published MIT package ships its own `LICENSE` file.
+
+The AGPL license text is in [LICENSE.md](./LICENSE.md).

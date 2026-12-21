@@ -1,6 +1,6 @@
 import { describe, test, mock, beforeEach } from "node:test";
 import assert from "node:assert";
-import { MediaLit } from "../src";
+import { CursorExpiredError, MediaLit, PreconditionFailedError } from "../src";
 import { Readable } from "stream";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
@@ -88,7 +88,6 @@ describe("MediaLit", () => {
                 size: 12,
                 thumbnailGenerated: false,
                 accessControl: "private",
-                apikey: mockApiKey,
             };
 
             const fetchMock = mock.fn(
@@ -159,7 +158,6 @@ describe("MediaLit", () => {
                 size: 12,
                 thumbnailGenerated: false,
                 accessControl: "private",
-                apikey: mockApiKey,
             };
 
             const fetchMock = mock.fn(
@@ -191,7 +189,6 @@ describe("MediaLit", () => {
                 size: 12,
                 thumbnailGenerated: false,
                 accessControl: "private",
-                apikey: mockApiKey,
             };
 
             const fetchMock = mock.fn(
@@ -284,6 +281,373 @@ describe("MediaLit", () => {
                 access: "public",
                 group: "images",
             });
+        });
+    });
+
+    describe("changes", () => {
+        test("posts the cursor and returns the page", async () => {
+            const page = {
+                changes: [
+                    {
+                        type: "delete",
+                        mediaId: "m1",
+                        originalFileName: "a.png",
+                        deletedAt: "2026-01-01T00:00:00.000Z",
+                    },
+                ],
+                cursor: "next",
+                hasMore: false,
+            };
+            const fetchMock = mock.fn(
+                async () =>
+                    ({
+                        ok: true,
+                        status: 200,
+                        json: async () => page,
+                    }) as Response,
+            );
+            global.fetch = fetchMock;
+
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            const result = await client.changes({
+                cursor: "abc",
+                folder: "/photos",
+            });
+            assert.deepStrictEqual(result, page);
+            const [url, init] = fetchMock.mock.calls[0]
+                .arguments as unknown as [string, RequestInit];
+            assert.ok(url.endsWith("/media/changes"));
+            assert.strictEqual(init.method, "POST");
+            assert.deepStrictEqual(JSON.parse(init.body as string), {
+                cursor: "abc",
+                folder: "/photos",
+            });
+        });
+
+        test("an expired cursor throws CursorExpiredError", async () => {
+            global.fetch = mock.fn(
+                async () =>
+                    ({
+                        ok: false,
+                        status: 410,
+                        json: async () => ({
+                            error: "cursor_expired",
+                            message: "too old",
+                        }),
+                    }) as Response,
+            );
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            await assert.rejects(
+                client.changes({ cursor: "old" }),
+                (err: Error) =>
+                    err instanceof CursorExpiredError &&
+                    err.message === "too old",
+            );
+        });
+    });
+
+    describe("replace and update", () => {
+        test("replace uploads with replaces, then seals the upload", async () => {
+            const calls: Array<[string, RequestInit]> = [];
+            global.fetch = mock.fn(async (url: string, init: RequestInit) => {
+                calls.push([url, init]);
+                return {
+                    ok: true,
+                    status: 200,
+                    json: async () =>
+                        url.endsWith("/media/create")
+                            ? { mediaId: "upload1" }
+                            : { mediaId: "m1" },
+                } as Response;
+            }) as any;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            const media = await client.replace("m1", Buffer.from("new"), {
+                fileName: "a.png",
+            });
+            assert.strictEqual(media.mediaId, "m1");
+            assert.ok(calls[0][0].endsWith("/media/create"));
+            const form = calls[0][1].body as FormData;
+            assert.strictEqual(form.get("replaces"), "m1");
+            assert.strictEqual(form.get("access"), null);
+            assert.ok(calls[1][0].endsWith("/media/seal/upload1"));
+        });
+
+        test("replace refuses a bad media ID before any request", async () => {
+            const fetchMock = mock.fn();
+            global.fetch = fetchMock as any;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            await assert.rejects(
+                client.replace("../x", Buffer.from("new")),
+                /Invalid media ID/,
+            );
+            assert.strictEqual(fetchMock.mock.callCount(), 0);
+        });
+
+        test("update sends a PATCH with the changes", async () => {
+            const fetchMock = mock.fn(
+                async () =>
+                    ({
+                        ok: true,
+                        status: 200,
+                        json: async () => ({ mediaId: "m1" }),
+                    }) as Response,
+            );
+            global.fetch = fetchMock;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+            await client.update("m1", { group: "/b", caption: null });
+            const [url, init] = fetchMock.mock.calls[0]
+                .arguments as unknown as [string, RequestInit];
+            assert.strictEqual(url, `${mockEndpoint}/media/m1`);
+            assert.strictEqual(init.method, "PATCH");
+            assert.deepStrictEqual(JSON.parse(init.body as string), {
+                group: "/b",
+                caption: null,
+            });
+        });
+    });
+
+    describe("conditional writes", () => {
+        function respond(status: number, body: unknown) {
+            const calls: Array<[string, RequestInit]> = [];
+            global.fetch = mock.fn(async (url: string, init: RequestInit) => {
+                calls.push([url, init]);
+                return {
+                    ok: status < 400,
+                    status,
+                    json: async () => body,
+                } as Response;
+            }) as any;
+            return calls;
+        }
+        const client = () =>
+            new MediaLit({ apiKey: mockApiKey, endpoint: mockEndpoint });
+
+        test("update and delete send If-Match", async () => {
+            const calls = respond(200, { mediaId: "m1" });
+            await client().update("m1", { caption: "x" }, { ifVersion: 3 });
+            await client().delete("m1", { ifVersion: "*" });
+            await client().delete("m1");
+            const header = (i: number) =>
+                (calls[i][1].headers as Record<string, string>)["if-match"];
+            assert.strictEqual(header(0), '"3"');
+            assert.strictEqual(header(1), "*");
+            assert.strictEqual(header(2), undefined);
+        });
+
+        test("a 412 throws PreconditionFailedError with the version", async () => {
+            respond(412, { error: "changed", version: 4 });
+            await assert.rejects(
+                client().update("m1", { caption: "x" }, { ifVersion: 3 }),
+                (err: unknown) =>
+                    err instanceof PreconditionFailedError &&
+                    err.version === 4 &&
+                    err.message === "changed",
+            );
+            respond(412, { error: "gone", version: null });
+            await assert.rejects(
+                client().delete("m1", { ifVersion: 3 }),
+                (err: unknown) =>
+                    err instanceof PreconditionFailedError &&
+                    err.version === null,
+            );
+        });
+
+        test("replace sends replacesVersion", async () => {
+            const calls = respond(200, { mediaId: "upload1" });
+            await client().replace("m1", Buffer.from("new"), {
+                fileName: "a.png",
+                ifVersion: 2,
+            });
+            const form = calls[0][1].body as FormData;
+            assert.strictEqual(form.get("replacesVersion"), "2");
+        });
+
+        test("refuses a bad version before any request", async () => {
+            const calls = respond(200, {});
+            await assert.rejects(
+                client().update("m1", {}, { ifVersion: 0 }),
+                /ifVersion/,
+            );
+            await assert.rejects(
+                client().upload(Buffer.from("x"), {
+                    fileName: "a.png",
+                    replacesVersion: 2,
+                }),
+                /needs replaces/,
+            );
+            assert.strictEqual(calls.length, 0);
+        });
+    });
+
+    describe("webhooks", () => {
+        test("each method posts to its /settings/webhooks route", async () => {
+            const endpoint = {
+                id: "wh_1",
+                url: "https://example.com/hooks",
+                events: ["media.processing.ready"],
+                enabled: true,
+                secretHint: "…_abc",
+                secret: "whsec_abc",
+                createdAt: "2026-01-01T00:00:00.000Z",
+                updatedAt: "2026-01-01T00:00:00.000Z",
+            };
+            const responses: unknown[] = [
+                endpoint,
+                { endpoints: [endpoint] },
+                { ...endpoint, enabled: false },
+                { result: "failed", error: "timeout" },
+                { id: "wh_1", secret: "whsec_abc" },
+                { message: "success" },
+            ];
+            const fetchMock = mock.fn(
+                async () =>
+                    ({
+                        ok: true,
+                        json: async () => responses.shift(),
+                    }) as Response,
+            );
+            global.fetch = fetchMock;
+            const client = new MediaLit({
+                apiKey: mockApiKey,
+                endpoint: mockEndpoint,
+            });
+
+            assert.deepStrictEqual(
+                await client.createWebhook({
+                    url: endpoint.url,
+                    events: ["media.processing.ready"],
+                }),
+                endpoint,
+            );
+            assert.deepStrictEqual(await client.listWebhooks(), [endpoint]);
+            assert.strictEqual(
+                (await client.updateWebhook("wh_1", { enabled: false }))
+                    .enabled,
+                false,
+            );
+            assert.deepStrictEqual(await client.testWebhook("wh_1"), {
+                result: "failed",
+                error: "timeout",
+            });
+            assert.strictEqual(
+                await client.revealWebhookSecret("wh_1"),
+                "whsec_abc",
+            );
+            await client.deleteWebhook("wh_1");
+
+            const calls = fetchMock.mock.calls.map((call) => {
+                const [url, init] = call.arguments as unknown as [
+                    string,
+                    RequestInit,
+                ];
+                return [
+                    url.replace(mockEndpoint, ""),
+                    init.method,
+                    JSON.parse(init.body as string),
+                ];
+            });
+            assert.deepStrictEqual(calls, [
+                [
+                    "/settings/webhooks/create",
+                    "POST",
+                    {
+                        url: endpoint.url,
+                        events: ["media.processing.ready"],
+                    },
+                ],
+                ["/settings/webhooks/get", "POST", {}],
+                [
+                    "/settings/webhooks/update",
+                    "POST",
+                    { enabled: false, id: "wh_1" },
+                ],
+                ["/settings/webhooks/test", "POST", { id: "wh_1" }],
+                ["/settings/webhooks/secret", "POST", { id: "wh_1" }],
+                ["/settings/webhooks/delete", "POST", { id: "wh_1" }],
+            ]);
+        });
+
+        test("an error response throws its message", async () => {
+            global.fetch = mock.fn(
+                async () =>
+                    ({
+                        ok: false,
+                        json: async () => ({ error: "url must use https" }),
+                    }) as Response,
+            );
+            const client = new MediaLit({ apiKey: mockApiKey });
+            await assert.rejects(
+                client.createWebhook({ url: "http://example.com" }),
+                /url must use https/,
+            );
+        });
+    });
+    describe("trash", () => {
+        function respond(status: number, body: unknown) {
+            const calls: Array<[string, RequestInit]> = [];
+            global.fetch = mock.fn(async (url: string, init: RequestInit) => {
+                calls.push([url, init]);
+                return {
+                    ok: status < 400,
+                    status,
+                    json: async () => body,
+                } as Response;
+            }) as any;
+            return calls;
+        }
+        const client = () =>
+            new MediaLit({ apiKey: mockApiKey, endpoint: mockEndpoint });
+
+        test("lists, restores, deletes from and empties the trash", async () => {
+            const calls = respond(200, { items: [], total: 0, size: 0 });
+            assert.deepStrictEqual(await client().listTrash(2, 5), {
+                items: [],
+                total: 0,
+                size: 0,
+            });
+            await client().restore("m1");
+            await client().deleteFromTrash("m1");
+            await client().emptyTrash();
+            assert.deepStrictEqual(
+                calls.map(([url, init]) => `${init.method} ${url}`),
+                [
+                    `POST ${mockEndpoint}/media/trash`,
+                    `POST ${mockEndpoint}/media/trash/restore/m1`,
+                    `DELETE ${mockEndpoint}/media/trash/delete/m1`,
+                    `DELETE ${mockEndpoint}/media/trash`,
+                ],
+            );
+            assert.deepStrictEqual(JSON.parse(calls[0][1].body as string), {
+                page: 2,
+                limit: 5,
+            });
+        });
+
+        test("refuses bad media IDs and reports failures", async () => {
+            respond(409, { error: "A file already exists at path" });
+            await assert.rejects(
+                client().restore("../x"),
+                /Invalid media ID|media ID/i,
+            );
+            await assert.rejects(
+                client().restore("m1"),
+                /A file already exists at path/,
+            );
         });
     });
 });

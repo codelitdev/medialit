@@ -1,8 +1,10 @@
 import test, { afterEach, describe, mock } from "node:test";
 import assert from "node:assert";
-import { handleGetTotalStorageTool } from "../../src/mcp/tools/media";
+import mediaQueries from "../../src/media/queries";
+import { callTool } from "./call-tool";
 import { maxStorageAllowedSubscribed } from "../../src/config/constants";
 import { billingStateSource } from "../../src/billing/entitlements";
+import { minutesSource } from "../../src/billing/processing-minutes";
 
 function mockPaidPlan() {
     mock.method(billingStateSource, "read").mock.mockImplementation(
@@ -29,36 +31,30 @@ describe("MCP get_total_storage", () => {
 
     test("uses the authenticated user id and returns the account storage limit", async () => {
         mockPaidPlan();
-        const user = {
-            id: "string-user-id",
-            _id: "object-user-id",
-        };
+        const user = { id: "user-id", _id: "user-id" };
 
         let queriedUserId: unknown;
-        const response = await handleGetTotalStorageTool(
-            {},
-            {
-                authInfo: {
-                    extra: {
-                        authKind: "apikey",
-                        userId: user._id,
-                        user,
-                        apikey: "test-api-key",
-                    },
-                },
-            },
-            {
-                getTotalSpace: async ({ userId }: any) => {
-                    queriedUserId = userId;
-                    return 2103931;
-                },
+        mock.method(mediaQueries, "getTotalSpace").mock.mockImplementation(
+            async ({ userId }: any) => {
+                queriedUserId = userId;
+                return 2103931;
             },
         );
+        let minutesUserId: unknown;
+        mock.method(minutesSource, "used").mock.mockImplementation(
+            async (userId: string) => {
+                minutesUserId = userId;
+                return 12;
+            },
+        );
+        const response = await callTool("get_total_storage", { user });
 
-        assert.equal(queriedUserId, user._id);
-        assert.deepEqual((response as any).structuredContent, {
+        assert.equal(queriedUserId, user.id);
+        assert.equal(minutesUserId, user.id);
+        assert.deepEqual(response, {
             storage: 2103931,
             maxStorage: maxStorageAllowedSubscribed,
+            processingMinutes: { used: 12, allowed: 300 },
         });
     });
 });

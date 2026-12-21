@@ -1,15 +1,44 @@
-import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Hanken_Grotesk, Spline_Sans_Mono } from "next/font/google";
 import "./globals.css";
-import { NavBar } from "../components/nav-bar";
-import { Toaster } from "@/components/ui/toaster";
+import DashboardShell from "@/components/dashboard-shell";
+import { Toaster } from "@/components/ui/sonner";
 import Scripts from "./scripts";
+import ServiceWorker from "@/components/service-worker";
+import { auth } from "@/auth";
+import { getApps, getAppsDashboard } from "./actions";
 
-const inter = Inter({ subsets: ["latin"] });
+const hankenGrotesk = Hanken_Grotesk({
+    subsets: ["latin"],
+    variable: "--font-sans",
+});
+const splineSansMono = Spline_Sans_Mono({
+    subsets: ["latin"],
+    variable: "--font-mono",
+});
 
 export const metadata: Metadata = {
-    title: "Medialit",
-    description: "",
+    title: "MediaLit",
+    description: "Manage and serve your app’s media from one place.",
+    applicationName: "MediaLit",
+    // A static file: a generated app/manifest.ts recompiles on every request
+    // in dev, and the hot reload that follows reloads the page in a loop.
+    manifest: "/manifest.webmanifest",
+    appleWebApp: {
+        capable: true,
+        title: "MediaLit",
+        statusBarStyle: "default",
+    },
+    icons: {
+        apple: "/icons/apple-touch-icon.png",
+    },
+};
+
+/* `cover` lets full-screen views reach the screen edges on notched phones;
+   they pad themselves with the safe-area insets. */
+export const viewport: Viewport = {
+    themeColor: "#f9f6f2",
+    viewportFit: "cover",
 };
 
 export default async function RootLayout({
@@ -17,17 +46,27 @@ export default async function RootLayout({
 }: {
     children: React.ReactNode;
 }) {
+    const session = await auth();
+    const dashboard = session ? await getAppsDashboard() : null;
+    const apps = dashboard?.apps ?? (session ? await getApps() : []);
+
     return (
-        <html lang="en">
+        <html
+            lang="en"
+            data-product="medialit"
+            className={`${hankenGrotesk.variable} ${splineSansMono.variable}`}
+        >
             <head></head>
-            <body className={inter.className}>
-                <NavBar />
-                <main className="mx-auto max-w-[1024px] min-h-screen">
-                    <div className="px-2 py-8 ">{children}</div>
-                </main>
+            <body>
+                <DashboardShell
+                    apps={Array.isArray(apps) ? apps : []}
+                    user={session?.user ?? null}
+                >
+                    {children}
+                </DashboardShell>
                 <Toaster />
-                {/* <Footer /> */}
-                <Scripts />
+                <Scripts userId={session?.user.id ?? null} />
+                <ServiceWorker />
             </body>
         </html>
     );

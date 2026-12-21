@@ -1,5 +1,5 @@
 /**
- * Runs the REST, MCP and CLI integration tests against one live API:
+ * Runs the REST, WebP, video, MCP and CLI integration tests against one live API:
  * MEDIALIT_APIKEY=... MEDIALIT_SERVER=localhost:8000 \
  *   bun --filter @medialit/integration-tests test:integration
  *
@@ -10,13 +10,14 @@
 import { runCliIntegrationTests } from "./cli";
 import { runMcpIntegrationTests } from "./mcp";
 import { runIntegrationTests } from "./rest";
-
-export { runSyntheticCheck } from "./synthetic";
-export { runCliIntegrationTests, runIntegrationTests, runMcpIntegrationTests };
+import { runWebpIntegrationTests } from "./webp";
+import { runVideoIntegrationTests } from "./video";
 
 export async function runAllIntegrationTests(): Promise<boolean> {
     const suites = [
         ["REST", runIntegrationTests],
+        ["WebP", runWebpIntegrationTests],
+        ["Video", runVideoIntegrationTests],
         ["MCP", runMcpIntegrationTests],
         ["CLI", runCliIntegrationTests],
     ] as const;

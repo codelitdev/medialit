@@ -17,9 +17,7 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { generatePng } from "./utils";
-
-type JsonObject = Record<string, unknown>;
+import { generatePng, type JsonObject, serverOptions } from "./utils";
 
 const GROUP_PREFIX = "__synthetic_";
 // Sealed synthetic-check files older than this are leftovers from runs that died.
@@ -38,25 +36,7 @@ export async function runSyntheticCheck(
         log?: (message: string) => void;
     } = {},
 ): Promise<SyntheticCheckResult> {
-    const apiKey = options.apiKey ?? process.env.MEDIALIT_APIKEY;
-    assert(
-        typeof apiKey === "string" && apiKey.trim(),
-        "MEDIALIT_APIKEY is required",
-    );
-    const server =
-        options.server ?? process.env.MEDIALIT_SERVER ?? "localhost:8000";
-    const base = new URL(
-        /^https?:\/\//i.test(server) ? server : `http://${server}`,
-    );
-    assert(
-        ["http:", "https:"].includes(base.protocol),
-        "MEDIALIT_SERVER must use HTTP or HTTPS",
-    );
-    assert(
-        !base.username && !base.password && !base.search && !base.hash,
-        "MEDIALIT_SERVER must be a base URL without credentials, query, or fragment",
-    );
-    base.pathname = `${base.pathname.replace(/\/+$/, "")}/`;
+    const { apiKey, base } = serverOptions(options);
     const heartbeatUrl =
         options.heartbeatUrl ?? process.env.MEDIALIT_SYNTHETIC_HEARTBEAT_URL;
     const log = options.log ?? console.log;
@@ -98,6 +78,28 @@ export async function runSyntheticCheck(
             ...(body ? { body: JSON.stringify(body) } : {}),
         });
         return response.json();
+    }
+
+    /** Deletes a file for good: a delete moves it to the trash (issue
+     * #320), so it goes from there too. A server without a trash answers
+     * 404 there. */
+    async function deleteForGood(mediaId: string): Promise<void> {
+        await request(`media/delete/${mediaId}`, { method: "DELETE" });
+        const response = await fetch(
+            new URL(`media/trash/delete/${mediaId}`, base),
+            {
+                method: "DELETE",
+                headers: { "x-medialit-apikey": apiKey! },
+                redirect: "error",
+                signal: AbortSignal.timeout(30_000),
+            },
+        );
+        await response.arrayBuffer().catch(() => undefined);
+        if (response.status !== 200 && response.status !== 404) {
+            throw new Error(
+                `DELETE /media/trash/delete: expected HTTP 200 or 404, got ${response.status}`,
+            );
+        }
     }
 
     async function step(name: string, run: () => Promise<void>) {
@@ -179,7 +181,7 @@ export async function runSyntheticCheck(
         });
 
         await step("delete", async () => {
-            await request(`media/delete/${mediaId}`, { method: "DELETE" });
+            await deleteForGood(mediaId!);
             mediaId = undefined;
         });
     } catch {
@@ -188,9 +190,7 @@ export async function runSyntheticCheck(
         // Best effort: a run that can't clean up shouldn't hide the real
         // failure, and leftovers are swept on the next run.
         if (mediaId) {
-            await request(`media/delete/${mediaId}`, {
-                method: "DELETE",
-            }).catch(() =>
+            await deleteForGood(mediaId).catch(() =>
                 log(`CLEANUP could not delete ${mediaId}; the next run will`),
             );
         }
@@ -244,7 +244,7 @@ export async function runSyntheticCheck(
             );
             if (!(Date.now() - started > STALE_AFTER_MS)) continue;
             const id = String(item.mediaId);
-            await request(`media/delete/${id}`, { method: "DELETE" });
+            await deleteForGood(id);
             log(`CLEANUP deleted old synthetic-check file ${id}`);
         }
     }

@@ -12,20 +12,25 @@ import {
     getMediaRecord,
     listMedia,
     totalMediaSize,
+    type MediaRecord,
 } from "@/db";
 
 export function buildMediaCountQuery({
     userId,
-    apikey,
+    appId,
     access,
     group,
+    search,
+    kind,
 }: {
     userId: string;
-    apikey: string;
+    appId: string;
     access?: AccessControl;
     group?: string;
+    search?: string;
+    kind?: GetPageProps["kind"];
 }) {
-    return { userId: String(userId), apikey, access, group };
+    return { userId: String(userId), appId, access, group, search, kind };
 }
 
 function escapeRegex(value: string): string {
@@ -36,31 +41,39 @@ export { escapeRegex };
 
 export async function getMedia({
     userId,
-    apikey,
+    appId,
     mediaId,
 }: {
     userId: string;
-    apikey: string;
+    appId: string;
     mediaId: string;
-}): Promise<MediaWithUserId | null> {
-    const row = await getMediaRecord({ userId, apikey, mediaId });
+}): Promise<MediaRecord | null> {
+    const row = await getMediaRecord({ userId, appId, mediaId });
     return row;
 }
 
 export async function getMediaCount({
     userId,
-    apikey,
+    appId,
     access,
     group,
+    search,
+    kind,
+    folder,
+    inFolder,
 }: {
     userId: string;
-    apikey: string;
+    appId: string;
     access?: AccessControl;
     group?: string;
+    search?: string;
+    kind?: GetPageProps["kind"];
+    folder?: string;
+    inFolder?: string;
 }): Promise<number> {
     return countMedia({
         userId: String(userId),
-        apikey,
+        appId,
         access:
             access === Constants.AccessControl.PRIVATE
                 ? "private"
@@ -68,30 +81,48 @@ export async function getMediaCount({
                   ? "public"
                   : undefined,
         group,
+        search,
+        kind,
+        folder,
+        inFolder,
     });
 }
 
 export async function getTotalSpace({
     userId,
-    apikey,
+    appId,
 }: {
     userId: string;
-    apikey?: string;
+    appId?: string;
 }): Promise<number> {
-    return totalMediaSize({ userId: String(userId), apikey });
+    return totalMediaSize({ userId: String(userId), appId });
 }
 
 export async function getPaginatedMedia({
     userId,
-    apikey,
+    appId,
     access,
     page,
     group,
     recordsPerPage,
-}: GetPageProps): Promise<MediaWithUserId[]> {
+    search,
+    kind,
+    sha256,
+    folder,
+    inFolder,
+    sort,
+}: GetPageProps): Promise<
+    Array<
+        MediaWithUserId & {
+            createdAt: Date;
+            sha256: string | null;
+            uniquePath: boolean;
+        }
+    >
+> {
     return listMedia({
         userId: String(userId),
-        apikey,
+        appId,
         access: access
             ? access === Constants.AccessControl.PRIVATE
                 ? "private"
@@ -100,6 +131,12 @@ export async function getPaginatedMedia({
         group,
         page,
         recordsPerPage: recordsPerPage || numberOfRecordsPerPage,
+        search,
+        kind,
+        sha256,
+        folder,
+        inFolder,
+        sort,
     });
 }
 
@@ -117,7 +154,7 @@ export async function createMedia(
         fileName: mediaData.fileName,
         mediaId: mediaData.mediaId,
         userId: String(mediaData.userId),
-        apikey: mediaData.apikey,
+        appId: mediaData.appId,
         originalFileName: mediaData.originalFileName,
         mimeType: mediaData.mimeType,
         size: mediaData.size,

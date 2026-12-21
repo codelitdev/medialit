@@ -1,0 +1,3 @@
+ALTER TABLE "media" ADD COLUMN "unique_path" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+CREATE INDEX "media_app_path_lookup_idx" ON "media" USING btree ("app_id",lower("group_name"),lower("original_file_name")) WHERE "media"."temp" = false;--> statement-breakpoint
+CREATE UNIQUE INDEX "media_app_unique_path_idx" ON "media" USING btree ("app_id",lower("group_name"),lower("original_file_name")) WHERE "media"."unique_path" = true and "media"."temp" = false;

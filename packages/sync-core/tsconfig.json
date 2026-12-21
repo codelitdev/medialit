@@ -1,0 +1,13 @@
+{
+    "extends": "../../tsconfig.json",
+    "compilerOptions": {
+        "lib": ["ES2022", "DOM"],
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "types": ["bun"],
+        "noEmit": true
+    },
+    "include": ["src/**/*", "__tests__/**/*", "__integration__/**/*"],
+    "exclude": ["node_modules"]
+}

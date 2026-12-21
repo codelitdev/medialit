@@ -1,11 +1,16 @@
 name: Publish Npm packages
 
+# Runs when there is something to version or publish: a changeset was added, or
+# the version pull request, which deletes changesets, was merged. Start it by
+# hand to retry a failed publish.
 on:
   push:
-    branches:
-      - main 
-    tags-ignore:
-      - '**'
+    branches: [main]
+    paths:
+      - ".changeset/**"
+      - "packages/**"
+      - ".github/workflows/publish-packages.yaml"
+  workflow_dispatch:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
@@ -28,7 +33,7 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
+          bun-version: 1.4.4
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -50,6 +55,7 @@ jobs:
         with:
           commit: "chore: update versions"
           title: "chore: update versions"
+          version: bun run ci:version
           publish: bun run ci:publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

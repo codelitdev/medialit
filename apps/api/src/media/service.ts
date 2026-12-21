@@ -1,196 +1,140 @@
 import path from "path";
-import thumbnail from "@medialit/thumbnail";
-import { createReadStream, rmdirSync } from "fs";
 import {
-    tempFileDirForUploads,
-    imagePattern,
-    videoPattern,
-    imagePatternForThumbnailGeneration,
     ACCESS_PRIVATE_BUCKET_VIA_CLOUDFRONT,
-    DISABLE_TAGGING,
     cloudBucket,
-    cloudPublicBucket,
 } from "../config/constants";
-import imageUtils from "@medialit/images";
-import {
-    foldersExist,
-    createFolders,
-    moveFile,
-} from "./utils/manage-files-on-disk";
 import {
     generateSignedUrl,
     generateCloudfrontSignedUrl,
-    putObject,
-    deleteObject,
-    copyObject,
-    getObjectTagging,
-    UploadParams,
+    streamToObject,
+    getObjectBytes,
 } from "../services/s3";
 import logger from "../services/log";
+import { trackEvent } from "../services/events";
+import { mediaKind } from "./kind";
 import generateKey from "./utils/generate-key";
-import { getMediaSettings } from "../media-settings/queries";
-import generateFileName from "./utils/generate-file-name";
 import GetPageProps from "./GetPageProps";
 import {
     deleteMediaQuery,
     getMedia,
     getMediaCount,
     getPaginatedMedia,
-    createMedia,
 } from "./queries";
-import { sealMediaRecord } from "@/db";
-import * as presignedUrlService from "../signature/service";
-import getTags from "./utils/get-tags";
+import {
+    getDb,
+    listDerivativesByMediaId,
+    listMediaRecordsByIds,
+    meetsVersion,
+    type IfVersion,
+} from "@/db";
+import type { ProcessingStatus } from "../db/schema";
+import { deleteMediaFolders, derivativesResponse } from "./derivatives";
+import { sealStoredMedia } from "./seal";
+import { PreconditionFailedError, resolveReplacement } from "./replace";
+import { trashMedia } from "./trash";
+import {
+    abandonUpload,
+    finalizeStoredUpload,
+    newUploadTarget,
+    startUpload,
+} from "./ingest";
 import { getPublicFileUrl, getThumbnailUrl } from "./utils/get-public-urls";
-import { AccessControl, Constants, MediaWithUserId } from "@medialit/models";
+import mainFileLocation from "./utils/main-file-location";
+import { sha256Of } from "./content-hash";
+import {
+    AccessControl,
+    Constants,
+    MediaWithUserId,
+    type ProcessingOverride,
+} from "@medialit/models";
 import { MediaResponse } from "./schemas";
-
-const generateAndUploadThumbnail = async ({
-    workingDirectory,
-    key,
-    mimetype,
-    originalFilePath,
-    tags,
-    bucket,
-}: {
-    workingDirectory: string;
-    key: string;
-    mimetype: string;
-    originalFilePath: string;
-    tags: string;
-    bucket?: string;
-}): Promise<boolean> => {
-    const thumbPath = `${workingDirectory}/thumb.webp`;
-
-    let isThumbGenerated = false; // to indicate if the thumbnail name is to be saved to the DB
-    if (imagePatternForThumbnailGeneration.test(mimetype)) {
-        await thumbnail.forImage(originalFilePath, thumbPath);
-        isThumbGenerated = true;
-    }
-    if (videoPattern.test(mimetype)) {
-        await thumbnail.forVideo(originalFilePath, thumbPath);
-        isThumbGenerated = true;
-    }
-
-    if (isThumbGenerated) {
-        await putObject({
-            Key: key,
-            Body: createReadStream(thumbPath),
-            ContentType: "image/webp",
-            Tagging: tags,
-            Bucket: bucket || cloudBucket,
-        });
-    }
-
-    return isThumbGenerated;
-};
+import { isTextPreview, MAX_TEXT_PREVIEW_BYTES, mediaPreview } from "./preview";
 
 interface UploadProps {
     userId: string;
-    apikey: string;
-    file: any;
+    appId: string;
+    /** The whole file, for callers that already hold it in memory. */
+    body: Buffer;
+    fileName: string;
+    mimeType: string;
     access: string;
     caption: string;
     group?: string;
     signature?: string;
+    /** Keep the file at a unique path: group is its folder. */
+    uniquePath?: boolean;
+    /** A replacement upload (issue #308): the media whose content it
+     * replaces at seal. Checked before the file is stored. */
+    replaces?: string;
+    /** With `replaces`: the version that media must still have (issue
+     * #309). */
+    replacesVersion?: number;
 }
 
+/* Stores a file held in memory and finishes it like any other upload. */
 async function upload({
     userId,
-    apikey,
-    file,
+    appId,
+    body,
+    fileName,
+    mimeType,
     access,
     caption,
     group,
     signature,
+    uniquePath,
+    replaces,
+    replacesVersion,
 }: UploadProps): Promise<string> {
-    const fileName = generateFileName(file.name);
-    const mediaSettings = await getMediaSettings(userId, apikey);
-    const useWebP = mediaSettings?.useWebP || false;
-    const webpOutputQuality = mediaSettings?.webpOutputQuality || 0;
-
-    const temporaryFolderForWork = `${tempFileDirForUploads}/${fileName.name}`;
-    if (!foldersExist([temporaryFolderForWork])) {
-        createFolders([temporaryFolderForWork]);
-    }
-
-    let fileExtension = fileName.ext;
-    let mimeType = file.mimetype;
-    if (useWebP && imagePattern.test(mimeType)) {
-        fileExtension = "webp";
-        mimeType = "image/webp";
-    }
-
-    const mainFilePath = `${temporaryFolderForWork}/main.${fileExtension}`;
-    await moveFile(file, mainFilePath);
-    if (useWebP && imagePattern.test(file.mimetype)) {
-        await imageUtils.convertToWebp(mainFilePath, webpOutputQuality);
-    }
-
-    const uploadParams: UploadParams = {
-        Key: generateKey({
-            mediaId: fileName.name,
-            path: Constants.PathKey.PRIVATE,
-            filename: `main.${fileExtension}`,
-        }),
-        Body: createReadStream(mainFilePath),
-        ContentType: mimeType,
-        Bucket: cloudBucket,
-    };
-    const tags = getTags(userId, group);
-    uploadParams.Tagging = tags;
-
-    await putObject(uploadParams);
-
-    let isThumbGenerated = false;
-    try {
-        isThumbGenerated = await generateAndUploadThumbnail({
-            workingDirectory: temporaryFolderForWork,
-            mimetype: file.mimetype,
-            originalFilePath: mainFilePath,
-            key: generateKey({
-                mediaId: fileName.name,
-                path: Constants.PathKey.PRIVATE,
-                filename: "thumb.webp",
-            }),
-            tags,
-            bucket: cloudBucket,
-        });
-    } catch (err: any) {
-        logger.error({ err }, err.message);
-    }
-
-    rmdirSync(temporaryFolderForWork, { recursive: true });
-
-    const mediaObject: MediaWithUserId = {
-        fileName: `main.${fileExtension}`,
-        mediaId: fileName.name,
+    const replaced = replaces
+        ? await resolveReplacement({
+              userId,
+              appId,
+              mediaId: replaces,
+              originalFileName: fileName,
+              replacesVersion,
+          })
+        : undefined;
+    const target = newUploadTarget(fileName);
+    await startUpload(target, {
         userId,
-        apikey,
-        originalFileName: file.name,
+        appId,
+        originalFileName: fileName,
         mimeType,
-        size: file.size,
-        thumbnailGenerated: isThumbGenerated,
-        caption,
-        accessControl:
-            access === Constants.AccessControl.PUBLIC
-                ? Constants.AccessControl.PUBLIC
-                : Constants.AccessControl.PRIVATE,
-        group,
-        temp: true,
-    };
-    const media = await createMedia(mediaObject);
-
-    if (signature) {
-        presignedUrlService.cleanup(userId, signature).catch((err: any) => {
-            logger.error(
-                { err },
-                `Error in cleaning up expired links for ${userId}`,
-            );
-        });
+        declaredSize: body.length,
+    });
+    try {
+        await streamToObject({
+            Key: target.key,
+            Body: body,
+            ContentType: mimeType,
+            Bucket: cloudBucket,
+        }).done();
+    } catch (err) {
+        await abandonUpload(target);
+        throw err;
     }
-
-    return media.mediaId;
+    return await finalizeStoredUpload({
+        ...target,
+        transport: "mcp",
+        userId,
+        appId,
+        originalFileName: fileName,
+        mimeType,
+        access,
+        caption,
+        group,
+        signature,
+        hash: { sha256: sha256Of(body), bytes: body.length },
+        uniquePath,
+        replaces: replaced
+            ? {
+                  mediaId: replaced.mediaId,
+                  accessControl: replaced.accessControl,
+                  version: replacesVersion,
+              }
+            : undefined,
+    });
 }
 
 type MappedMedia = Partial<
@@ -198,23 +142,39 @@ type MappedMedia = Partial<
 > & {
     access: AccessControl;
     thumbnail: string;
+    sha256: string | null;
+    uniquePath: boolean;
+    version: number;
+    createdAt: Date;
 };
 
 async function getPage({
     userId,
-    apikey,
+    appId,
     access,
     page,
     group,
     recordsPerPage,
+    search,
+    kind,
+    sha256,
+    folder,
+    inFolder,
+    sort,
 }: GetPageProps): Promise<MappedMedia[]> {
     const result = await getPaginatedMedia({
         userId,
-        apikey,
+        appId,
         access,
         page,
         group,
         recordsPerPage,
+        search,
+        kind,
+        sha256,
+        folder,
+        inFolder,
+        sort,
     });
     const mappedResult = result.map(
         (media): MappedMedia => ({
@@ -222,6 +182,9 @@ async function getPage({
             originalFileName: media.originalFileName,
             mimeType: media.mimeType,
             size: media.size,
+            sha256: media.sha256,
+            uniquePath: media.uniquePath,
+            version: media.version ?? 1,
             access:
                 media.accessControl === Constants.AccessControl.PRIVATE
                     ? Constants.AccessControl.PRIVATE
@@ -229,6 +192,7 @@ async function getPage({
             thumbnail: media.thumbnailGenerated ? getThumbnailUrl(media) : "",
             caption: media.caption,
             group: media.group,
+            createdAt: media.createdAt,
         }),
     );
 
@@ -237,13 +201,13 @@ async function getPage({
 
 async function getMediaCountWithFilter({
     userId,
-    apikey,
+    appId,
     access,
     group,
 }: GetPageProps): Promise<number> {
     return await getMediaCount({
         userId: String(userId),
-        apikey,
+        appId,
         access,
         group,
     });
@@ -251,16 +215,16 @@ async function getMediaCountWithFilter({
 
 async function getMediaDetails({
     userId,
-    apikey,
+    appId,
     mediaId,
 }: {
     userId: string;
-    apikey: string;
+    appId: string;
     mediaId: string;
 }): Promise<MediaResponse | null> {
     const media: MediaWithUserId | null = await getMedia({
         userId,
-        apikey,
+        appId,
         mediaId,
     });
     if (!media) {
@@ -295,11 +259,26 @@ async function getMediaResponse(
         }
     }
 
+    const record = media as MediaWithUserId & {
+        processingStatus?: ProcessingStatus;
+        processingError?: string;
+        sha256?: string | null;
+        uniquePath?: boolean;
+        version?: number;
+    };
+    const derivativeRows = await listDerivativesByMediaId(
+        getDb(),
+        media.mediaId,
+    );
+
     return {
         mediaId: media.mediaId,
         originalFileName: media.originalFileName,
         mimeType: media.mimeType,
         size: media.size,
+        sha256: record.sha256 ?? null,
+        uniquePath: record.uniquePath ?? false,
+        version: record.version ?? 1,
         access:
             media.accessControl === Constants.AccessControl.PRIVATE
                 ? Constants.AccessControl.PRIVATE
@@ -308,6 +287,17 @@ async function getMediaResponse(
         thumbnail: thumbnailUrl,
         caption: media.caption,
         group: media.group,
+        processing: {
+            status: record.processingStatus ?? "ready",
+            ...(record.processingError
+                ? { error: record.processingError }
+                : {}),
+        },
+        derivatives: await derivativesResponse(media.mediaId, derivativeRows, {
+            durationSeconds: record.metadata?.durationSeconds,
+        }),
+        // Read at seal (phase 1, D2); null before, or when unreadable.
+        metadata: record.metadata ?? null,
     };
 }
 
@@ -330,171 +320,216 @@ async function getPrivateFileUrl(media: MediaWithUserId, thumb?: boolean) {
         : await generateSignedUrl(key, bucket);
 }
 
-async function deleteMedia({
+/* The file's text for text-based native viewers. Null when the file is not
+   found. */
+async function getTextContent({
     userId,
-    apikey,
+    appId,
     mediaId,
 }: {
     userId: string;
-    apikey: string;
+    appId: string;
     mediaId: string;
-}): Promise<void> {
-    const media = await getMedia({ userId, apikey, mediaId });
-    if (!media) return;
-
-    // Determine which bucket the main file is in
-    const mainBucket =
-        media.temp || media.accessControl === Constants.AccessControl.PRIVATE
-            ? cloudBucket
-            : cloudPublicBucket;
-
-    const mainPath =
-        media.temp || media.accessControl === Constants.AccessControl.PRIVATE
-            ? Constants.PathKey.PRIVATE
-            : Constants.PathKey.PUBLIC;
-
-    const fileExtension = path.extname(media.fileName).replace(".", "");
-    const key = generateKey({
-        mediaId,
-        path: mainPath,
-        filename: `main.${fileExtension}`,
-    });
-    await deleteObject({ Key: key, Bucket: mainBucket });
-
-    if (media.thumbnailGenerated) {
-        // Thumbnails are in public bucket if sealed, private bucket if temp
-        const thumbBucket = media.temp ? cloudBucket : cloudPublicBucket;
-        const thumbPath = media.temp
-            ? Constants.PathKey.PRIVATE
-            : Constants.PathKey.PUBLIC;
-        const thumbKey = generateKey({
-            mediaId,
-            path: thumbPath,
-            filename: "thumb.webp",
-        });
-        await deleteObject({ Key: thumbKey, Bucket: thumbBucket });
+}): Promise<
+    | { status: "ok"; text: string }
+    | { status: "unsupported" }
+    | { status: "tooLarge" }
+    | null
+> {
+    const media = await getMedia({ userId, appId, mediaId });
+    if (!media) return null;
+    if (!isTextPreview(mediaPreview(media.mimeType, media.originalFileName))) {
+        return { status: "unsupported" };
     }
-
-    await deleteMediaQuery(userId, mediaId);
+    if (media.size > MAX_TEXT_PREVIEW_BYTES) return { status: "tooLarge" };
+    const result = await getObjectBytes({
+        ...mainFileLocation(media),
+        maxBytes: MAX_TEXT_PREVIEW_BYTES,
+    });
+    if (result.tooLarge) return { status: "tooLarge" };
+    return {
+        status: "ok",
+        text: new TextDecoder("utf-8").decode(result.bytes),
+    };
 }
 
-async function sealMedia({
+/* Removes everything stored for a media item: its whole folder in both
+   buckets, so derivatives and leftovers of unfinished seals go too. */
+async function removeStoredFiles(media: MediaWithUserId): Promise<void> {
+    await deleteMediaFolders(media.mediaId);
+}
+
+/* Deletes a media. Sealed media moves to the trash (issue #320); an upload
+   never sealed is removed for good. With `ifVersion` (issue #309), only a
+   media still at that version: a stale or missing one throws
+   `PreconditionFailedError` (412). */
+async function deleteMedia({
     userId,
-    apikey,
+    appId,
     mediaId,
+    ifVersion,
 }: {
     userId: string;
-    apikey: string;
+    appId: string;
     mediaId: string;
-}): Promise<MediaResponse> {
-    const media = await getMedia({ userId, apikey, mediaId });
-    if (!media) {
-        throw new Error("Media not found");
+    ifVersion?: IfVersion;
+}): Promise<void> {
+    const media = await getMedia({ userId, appId, mediaId });
+    if (!media || !media.temp) {
+        const trashed = await trashMedia({ userId, appId, mediaId, ifVersion });
+        if (!trashed && ifVersion !== undefined) {
+            throw new PreconditionFailedError(mediaId, null);
+        }
+        return;
     }
-
-    if (!media.temp) {
-        return await getMediaResponse(media);
+    if (!meetsVersion(media.version, ifVersion)) {
+        throw new PreconditionFailedError(mediaId, media.version);
     }
+    await removePermanently(media, appId);
+}
 
-    const fileExtension = path.extname(media.fileName).replace(".", "");
+/* Removes a media's files and row for good. */
+async function removePermanently(
+    media: MediaWithUserId,
+    appId: string,
+): Promise<void> {
+    await mediaService.removeStoredFiles(media);
+    await deleteMediaQuery(String(media.userId), media.mediaId);
+    await sweepAfterDelete(media);
+    reportDeleted(media, appId);
+}
 
-    // Get tags from source object (in private bucket)
-    const tmpMainKey = generateKey({
-        mediaId,
-        path: Constants.PathKey.PRIVATE,
-        filename: `main.${fileExtension}`,
+function reportDeleted(media: MediaWithUserId, appId: string): void {
+    const fields = {
+        media_id: media.mediaId,
+        app_id: appId,
+        media_kind: mediaKind(media.mimeType),
+        temp: Boolean(media.temp),
+    };
+    logger.info(fields, "media deleted");
+    trackEvent({
+        event: "media.deleted",
+        source: "media.delete",
+        appId,
+        userId: String(media.userId),
+        properties: fields,
     });
-    let tags: string | undefined;
-    if (!DISABLE_TAGGING) {
-        try {
-            const taggingResponse = await getObjectTagging({
-                Key: tmpMainKey,
-                Bucket: cloudBucket,
-            });
-            if (taggingResponse.TagSet && taggingResponse.TagSet.length > 0) {
-                tags = taggingResponse.TagSet.map(
-                    (tag: any) => `${tag.Key}=${tag.Value}`,
-                ).join("&");
+}
+
+/* A seal or job that committed between removing the files and deleting the
+   row may have published files since. Anything committing later finds no
+   row and removes its own. Failures here are only logged: the row is gone,
+   so a retry can't reach them. */
+async function sweepAfterDelete(media: MediaWithUserId): Promise<void> {
+    try {
+        await mediaService.removeStoredFiles(media);
+    } catch (err) {
+        logger.error(
+            { err, media_id: media.mediaId },
+            "Failed to remove files published during a delete",
+        );
+    }
+}
+
+const DELETE_CONCURRENCY = 10;
+
+/* Deletes several media items of one app, as `deleteMedia` does: sealed
+   media moves to the trash. With `permanent`, for deleting an app (issue
+   #324), everything goes for good, media in the trash too. Looks them all
+   up in one query; an id that doesn't exist, or whose files can't be
+   removed, counts as failed. */
+async function deleteMediaMany({
+    userId,
+    appId,
+    mediaIds,
+    permanent = false,
+}: {
+    userId: string;
+    appId: string;
+    mediaIds: string[];
+    permanent?: boolean;
+}): Promise<{ deleted: number; failed: number }> {
+    const uniqueIds = Array.from(new Set(mediaIds));
+    const found = await listMediaRecordsByIds({
+        userId,
+        appId,
+        mediaIds: uniqueIds,
+        includeTrashed: permanent,
+    });
+
+    let deleted = 0;
+    for (let start = 0; start < found.length; start += DELETE_CONCURRENCY) {
+        const results = await Promise.allSettled(
+            found
+                .slice(start, start + DELETE_CONCURRENCY)
+                .map(async (media) => {
+                    if (permanent || media.temp) {
+                        await removePermanently(media, appId);
+                    } else if (
+                        !(await trashMedia({
+                            userId,
+                            appId,
+                            mediaId: media.mediaId,
+                        }))
+                    ) {
+                        throw new Error(`Media not found: ${media.mediaId}`);
+                    }
+                }),
+        );
+        for (const result of results) {
+            if (result.status === "fulfilled") {
+                deleted++;
+            } else {
+                logger.error({ err: result.reason }, "Failed to delete media");
             }
-        } catch (err: any) {
-            logger.warn({ err }, "Failed to get tags from source object");
         }
     }
 
-    // Determine destination bucket for main file
-    const isPublic = media.accessControl === Constants.AccessControl.PUBLIC;
-
-    // Copy main file from private bucket to public bucket (only if public)
-    if (isPublic) {
-        const finalMainKey = generateKey({
-            mediaId,
-            path: Constants.PathKey.PUBLIC,
-            filename: `main.${fileExtension}`,
-        });
-
-        await copyObject({
-            sourceKey: tmpMainKey,
-            sourceBucket: cloudBucket,
-            destinationKey: finalMainKey,
-            destinationBucket: cloudPublicBucket,
-            ContentType: media.mimeType,
-            Tagging: tags,
-        });
-    }
-
-    // Copy thumbnail from private bucket to public bucket (if exists)
-    if (media.thumbnailGenerated) {
-        const tmpThumbKey = generateKey({
-            mediaId,
-            path: Constants.PathKey.PRIVATE,
-            filename: "thumb.webp",
-        });
-        const finalThumbKey = generateKey({
-            mediaId,
-            path: Constants.PathKey.PUBLIC,
-            filename: "thumb.webp",
-        });
-
-        await copyObject({
-            sourceKey: tmpThumbKey,
-            sourceBucket: cloudBucket,
-            destinationKey: finalThumbKey,
-            destinationBucket: cloudPublicBucket,
-            ContentType: "image/webp",
-            Tagging: tags,
-        });
-
-        // Delete thumbnail from private bucket (it's now in public bucket)
-        await deleteObject({
-            Key: tmpThumbKey,
-            Bucket: cloudBucket,
-        });
-    }
-
-    // Delete main file from private bucket only if it was copied to public bucket
-    if (isPublic) {
-        await deleteObject({
-            Key: tmpMainKey,
-            Bucket: cloudBucket,
-        });
-    }
-
-    // Update media record to remove temp flag
-    await sealMediaRecord({ mediaId, userId: String(userId), apikey });
-
-    // Fetch and return the updated media
-    const updatedMedia = await getMedia({ userId, apikey, mediaId });
-    if (!updatedMedia) {
-        throw new Error("Failed to retrieve updated media");
-    }
-    return await getMediaResponse(updatedMedia);
+    return { deleted, failed: uniqueIds.length - deleted };
 }
 
-export default {
+/* Seals temp media (pipelines-phase-0.md, D5): converts it to WebP when the
+   app asks for it, publishes it, and returns the sealed media. Already sealed
+   media is returned unchanged, and its `processing` is ignored. Sealing a
+   replacement upload (issue #308) replaces the content of the media it names
+   and returns that media. */
+async function sealMedia({
+    userId,
+    appId,
+    mediaId,
+    processing,
+}: {
+    userId: string;
+    appId: string;
+    mediaId: string;
+    /** Overrides the app's processing settings for this upload
+     * (pipelines-phase-2.md, D9). */
+    processing?: ProcessingOverride;
+}): Promise<MediaResponse> {
+    // A replacement upload answers with the media it replaced.
+    const sealedId = await sealStoredMedia({
+        userId,
+        appId,
+        mediaId,
+        processing,
+    });
+    const sealed = await getMedia({ userId, appId, mediaId: sealedId });
+    if (!sealed) {
+        throw new Error("Media not found");
+    }
+    return await getMediaResponse(sealed);
+}
+
+const mediaService = {
     upload,
     getPage,
     getMediaCount: getMediaCountWithFilter,
     getMediaDetails,
+    getTextContent,
     deleteMedia,
+    deleteMediaMany,
+    removeStoredFiles,
     sealMedia,
 };
+
+export default mediaService;

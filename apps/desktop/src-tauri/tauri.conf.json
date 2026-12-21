@@ -1,0 +1,77 @@
+{
+    "$schema": "https://schema.tauri.app/config/2",
+    "productName": "MediaLit",
+    "version": "0.2.1",
+    "identifier": "dev.codelit.medialit.desktop",
+    "build": {
+        "frontendDist": "../dist"
+    },
+    "app": {
+        "withGlobalTauri": false,
+        "windows": [
+            {
+                "label": "main",
+                "title": "MediaLit",
+                "width": 560,
+                "height": 680,
+                "resizable": true,
+                "visible": false,
+                "center": true
+            },
+            {
+                "label": "panel",
+                "url": "panel.html",
+                "title": "MediaLit",
+                "width": 360,
+                "height": 520,
+                "resizable": false,
+                "decorations": false,
+                "alwaysOnTop": true,
+                "skipTaskbar": true,
+                "visible": false,
+                "shadow": true
+            }
+        ],
+        "security": {
+            "csp": "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:"
+        }
+    },
+    "bundle": {
+        "active": true,
+        "targets": ["nsis", "dmg", "app"],
+        "publisher": "CodeLit",
+        "copyright": "© CodeLit",
+        "icon": [
+            "icons/32x32.png",
+            "icons/128x128.png",
+            "icons/128x128@2x.png",
+            "icons/icon.icns",
+            "icons/icon.ico"
+        ],
+        "externalBin": ["binaries/medialit-sync"],
+        "category": "Productivity",
+        "shortDescription": "Keep a folder in sync with MediaLit",
+        "createUpdaterArtifacts": true,
+        "macOS": {
+            "signingIdentity": "-",
+            "minimumSystemVersion": "11.0"
+        },
+        "windows": {
+            "nsis": {
+                "installMode": "currentUser",
+                "installerHooks": "./windows/installer-hooks.nsh"
+            }
+        }
+    },
+    "plugins": {
+        "updater": {
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDY1NEYwNDJFQUU2Mjk2MjMKUldRamxtS3VMZ1JQWldPMHBsbTFxdDBaTVRZUDJrOFdERkRoQVZvRGVDTTMrdFF2ZDVxZWVLNmYK",
+            "endpoints": [
+                "https://github.com/codelitdev/medialit/releases/download/desktop-latest/latest.json"
+            ],
+            "windows": {
+                "installMode": "passive"
+            }
+        }
+    }
+}

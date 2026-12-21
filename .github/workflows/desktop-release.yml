@@ -1,0 +1,234 @@
+name: Desktop release
+
+# Builds the desktop app's installers on a `desktop-v*` tag, publishes them
+# as a GitHub release, and points the app's updater at them.
+#
+# The `desktop-latest` release also holds the newest installers under names
+# that never change, so download links stay valid across releases:
+# https://github.com/<repo>/releases/download/desktop-latest/MediaLit-Setup.exe
+# https://github.com/<repo>/releases/download/desktop-latest/MediaLit.dmg
+#
+# The macOS app is one universal build (Apple silicon and Intel), ad-hoc
+# signed. It is not notarized yet: there is no Developer ID (see #336), so
+# the first time it is opened macOS asks to allow it in System Settings.
+#
+# To release: bump the version in apps/desktop/package.json,
+# src-tauri/tauri.conf.json and src-tauri/Cargo.toml, merge, then push a tag
+# such as `desktop-v0.2.0` on that commit.
+#
+# Secrets:
+#   TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+#       Sign the update packages. The app trusts only the matching public
+#       key in tauri.conf.json, so losing this key means installed apps
+#       can no longer update.
+#   AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, AZURE_TENANT_ID (optional)
+#       With the TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT and
+#       TRUSTED_SIGNING_PROFILE repository variables, sign the Windows
+#       binaries and installer with Azure Trusted Signing, so SmartScreen
+#       does not warn. Without them the installer is built unsigned.
+
+on:
+    push:
+        tags: ["desktop-v*"]
+
+concurrency:
+    group: desktop-release
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    windows:
+        runs-on: windows-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: dtolnay/rust-toolchain@stable
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri
+
+            - run: bun install --frozen-lockfile
+
+            - name: Check the tag matches the app's version
+              working-directory: apps/desktop
+              shell: bash
+              # Through the environment, never pasted into the script: a tag
+              # name can hold shell characters.
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: bun scripts/release.ts check-version "$TAG"
+
+            - name: Test the sidecar and the window's helpers
+              run: bun --filter @medialit/desktop test
+
+            - name: Set up Azure Trusted Signing
+              if: vars.TRUSTED_SIGNING_ACCOUNT != ''
+              working-directory: apps/desktop
+              shell: bash
+              env:
+                  ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
+                  ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
+                  PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}
+              run: |
+                  cargo install trusted-signing-cli --locked
+                  bun -e '
+                    const { ENDPOINT, ACCOUNT, PROFILE } = process.env;
+                    const signCommand = `trusted-signing-cli -e ${ENDPOINT} -a ${ACCOUNT} -c ${PROFILE} -d MediaLit %1`;
+                    await Bun.write("signing.json", JSON.stringify({ bundle: { windows: { signCommand } } }));
+                  '
+                  echo "TAURI_EXTRA_CONFIG=--config signing.json" >> "$GITHUB_ENV"
+
+            - name: Build the installer
+              working-directory: apps/desktop
+              shell: bash
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+                  AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+                  AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+                  AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+              run: |
+                  bun run build:sidecar
+                  bun run build:ui
+                  bun x tauri build --bundles nsis $TAURI_EXTRA_CONFIG
+
+            - name: Check the installer's signature
+              if: vars.TRUSTED_SIGNING_ACCOUNT != ''
+              shell: pwsh
+              run: |
+                  $installer = Get-ChildItem apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+                  $signature = Get-AuthenticodeSignature $installer.FullName
+                  if ($signature.Status -ne "Valid") { throw "The installer is not signed: $($signature.Status)" }
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: windows
+                  path: |
+                      apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
+                      apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe.sig
+                  if-no-files-found: error
+
+    macos:
+        runs-on: macos-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+            - uses: Swatinem/rust-cache@v2
+              with:
+                  workspaces: apps/desktop/src-tauri
+
+            - run: bun install --frozen-lockfile
+
+            - name: Check the tag matches the app's version
+              working-directory: apps/desktop
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: bun scripts/release.ts check-version "$TAG"
+
+            - name: Test the sidecar and the window's helpers
+              run: bun --filter @medialit/desktop test
+
+            - name: Build the app and the disk image
+              working-directory: apps/desktop
+              env:
+                  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+                  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+              run: |
+                  bun scripts/build-sidecar.ts --target universal-apple-darwin
+                  bun run build:ui
+                  bun x tauri build --target universal-apple-darwin --bundles app,dmg
+
+            # Tauri names the update package MediaLit.app.tar.gz; give it the
+            # version and architecture, as the Windows installer has, so each
+            # release's files are distinct and the manifest can map it.
+            - name: Name the update package
+              working-directory: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  name="MediaLit_${TAG#desktop-v}_universal.app.tar.gz"
+                  mv macos/MediaLit.app.tar.gz "macos/$name"
+                  mv macos/MediaLit.app.tar.gz.sig "macos/$name.sig"
+                  lipo -archs macos/MediaLit.app/Contents/MacOS/medialit-desktop
+                  lipo -archs macos/MediaLit.app/Contents/MacOS/medialit-sync
+                  codesign --verify --deep --strict macos/MediaLit.app
+                  # One flat folder: files from two folders would keep their
+                  # dmg/ and macos/ folders in the artifact, and the release
+                  # uploads only files.
+                  mkdir -p "$RUNNER_TEMP/macos"
+                  cp dmg/*.dmg "macos/$name" "macos/$name.sig" "$RUNNER_TEMP/macos/"
+
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: macos
+                  path: ${{ runner.temp }}/macos/*
+                  if-no-files-found: error
+
+    publish:
+        needs: [windows, macos]
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        env:
+            GH_TOKEN: ${{ github.token }}
+            TAG: ${{ github.ref_name }}
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version: 1.4.4
+
+            - uses: actions/download-artifact@v4
+              with:
+                  path: dist
+                  merge-multiple: true
+
+            - name: Write the update manifest
+              run: bun apps/desktop/scripts/release.ts manifest dist "$TAG" "$GITHUB_REPOSITORY" > latest.json
+
+            - name: Check that every platform made it
+              run: |
+                  ls -l dist
+                  for platform in windows-x86_64 darwin-aarch64 darwin-x86_64; do
+                      jq -e --arg p "$platform" '.platforms[$p].url' latest.json
+                  done
+                  ls dist/*_universal.dmg dist/*_x64-setup.exe
+
+            - name: Publish the release
+              run: |
+                  gh release create "$TAG" dist/* \
+                      --title "MediaLit desktop ${TAG#desktop-v}" \
+                      --notes "Windows: download and run \`MediaLit_${TAG#desktop-v}_x64-setup.exe\`. macOS (Apple silicon and Intel): open \`MediaLit_${TAG#desktop-v}_universal.dmg\` and drag MediaLit to Applications. It is not notarized yet, so the first time you open it, allow it under System Settings > Privacy & Security. Installed copies update themselves." \
+                      --latest=false
+
+            # Last, so installed apps and download links only learn of a
+            # release that exists.
+            - name: Point the updater and the download link at it
+              run: |
+                  if ! gh release view desktop-latest > /dev/null 2>&1; then
+                      gh release create desktop-latest \
+                          --title "MediaLit desktop: latest" \
+                          --notes "The newest MediaLit installers, MediaLit-Setup.exe for Windows and MediaLit.dmg for macOS, and the manifest installed copies check for updates." \
+                          --latest=false
+                  fi
+                  cp dist/*-setup.exe MediaLit-Setup.exe
+                  cp dist/*_universal.dmg MediaLit.dmg
+                  gh release upload desktop-latest MediaLit-Setup.exe MediaLit.dmg latest.json --clobber

@@ -1,6 +1,6 @@
 {
   "name": "@medialit/react",
-  "version": "0.1.0",
+  "version": "0.4.4",
   "description": "React hook and drop-in upload component for MediaLit",
   "type": "module",
   "main": "dist/index.cjs",
@@ -38,7 +38,8 @@
     "url": "https://github.com/codelitdev/medialit"
   },
   "dependencies": {
-    "@medialit/uploader": "workspace:^"
+    "@medialit/uploader": "workspace:^",
+    "hls.js": "1.6.19"
   },
   "peerDependencies": {
     "react": ">=18"
@@ -54,5 +55,5 @@
   "publishConfig": {
     "access": "public"
   },
-  "packageManager": "bun@1.4.1"
+  "packageManager": "bun@1.4.4"
 }
