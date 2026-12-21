@@ -40,10 +40,15 @@ export async function runIntegrationTests(
     options: {
         apiKey?: string;
         server?: string;
+        /** A read-only key for the same app. When set, the suite checks it
+         * can read but not change anything. */
+        readOnlyApiKey?: string;
         log?: (message: string) => void;
     } = {},
 ): Promise<void> {
     const { apiKey, base } = serverOptions(options);
+    const readOnlyApiKey =
+        options.readOnlyApiKey ?? process.env.MEDIALIT_READONLY_APIKEY;
     const log = options.log ?? console.log;
     const group = `__integration_${randomUUID()}`;
     const png = generatePng(64, 36);
@@ -74,9 +79,12 @@ export async function runIntegrationTests(
             log,
         );
         if (response.status !== status) {
-            const detail = (await response.text())
+            let detail = (await response.text())
                 .split(apiKey!)
                 .join("[redacted]");
+            if (readOnlyApiKey) {
+                detail = detail.split(readOnlyApiKey).join("[redacted]");
+            }
             throw new Error(
                 `${init.method ?? "GET"} ${target.pathname}: expected HTTP ${status}, got ${response.status}: ${detail.slice(0, 1000)}`,
             );
@@ -1509,6 +1517,81 @@ export async function runIntegrationTests(
         };
     }
 
+    /* A read-only key lists and fetches, and every write is refused with
+       403 insufficient_scope, whether form-data, tus, a signature, a delete
+       or a webhook. Nothing it tries may change the app. */
+    async function checkReadOnlyKey(key: string, mediaId: string) {
+        const headers = { "x-medialit-apikey": key };
+        const json = { ...headers, "content-type": "application/json" };
+        const before = await count();
+
+        await request(url("media/get/count"), { method: "POST", headers });
+        const fetched = object(
+            await (
+                await request(url(`media/get/${encodeURIComponent(mediaId)}`), {
+                    method: "POST",
+                    headers,
+                })
+            ).json(),
+        );
+        assert.equal(fetched.mediaId, mediaId);
+        await request(url("media/get"), {
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({ page: 1, limit: 1 }),
+        });
+
+        async function refused(path: string, init: RequestInit) {
+            const response = await request(url(path), init, 403);
+            const body = object(await response.json());
+            assert.equal(body.error, "insufficient_scope", path);
+        }
+        const form = new FormData();
+        form.append(
+            "file",
+            new Blob([Uint8Array.from(png)], { type: "image/png" }),
+            "read-only.png",
+        );
+        form.append("group", group);
+        await refused("media/create", { method: "POST", headers, body: form });
+        const tus = await request(
+            url("media/create/resumable"),
+            {
+                method: "POST",
+                headers: {
+                    ...headers,
+                    "Tus-Resumable": "1.0.0",
+                    "Upload-Length": String(png.length),
+                    "Upload-Metadata": `fileName ${Buffer.from("read-only.png").toString("base64")}`,
+                },
+            },
+            403,
+        );
+        await tus.body?.cancel();
+        await refused("media/signature/create", {
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({ group }),
+        });
+        await refused(`media/delete/${encodeURIComponent(mediaId)}`, {
+            method: "DELETE",
+            headers,
+        });
+        await refused("settings/webhooks/create", {
+            method: "POST",
+            headers: json,
+            body: JSON.stringify({
+                url: "https://example.com/hook",
+                events: ["media.ready"],
+            }),
+        });
+        assert.equal(await count(), before, "A read-only key changed media");
+        const stillThere = object(
+            await api(`media/get/${encodeURIComponent(mediaId)}`),
+        );
+        assert.equal(stillThere.mediaId, mediaId);
+    }
+
     log(
         `MediaLit integration run ${group} against ${base.origin}${base.pathname}`,
     );
@@ -1547,6 +1630,13 @@ export async function runIntegrationTests(
             await checkTotals(png.length * uploads.length, index + 1);
             log(`PASS seal ${expected.filename} and storage decrement`);
         }
+        if (readOnlyApiKey) {
+            await checkReadOnlyKey(readOnlyApiKey, uploads[0]!.mediaId);
+            log("PASS read-only key: reads work, every write gets 403");
+        } else {
+            log("SKIP read-only key: MEDIALIT_READONLY_APIKEY is not set");
+        }
+
         const listed = await list({ group });
         assert.deepEqual(
             listed.map((media) => media.mediaId).sort(),

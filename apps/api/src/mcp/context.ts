@@ -7,7 +7,6 @@ import {
     type PlatformError,
 } from "@codelitdev/platform";
 import { type AuthResult, resolveAuth } from "../auth/resolve-auth";
-import { API_KEY_SCOPES } from "../auth/scopes";
 
 /** What every MediaLit MCP tool runs with. Internal IDs only; no credential
  * secret ever reaches a tool. */
@@ -121,7 +120,7 @@ export async function resolveMcpContext(): Promise<
             user: auth.user,
             appId: auth.appId,
             ...(auth.kind === "apikey" ? { apiKeyId: auth.apiKeyId } : {}),
-            scopes: auth.kind === "oauth" ? auth.scopes : API_KEY_SCOPES,
+            scopes: auth.scopes,
         },
     };
 }

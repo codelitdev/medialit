@@ -4,6 +4,7 @@ import { auth, type Session } from "@/auth";
 import { serverApi } from "@/lib/server-api";
 import type {
     ApiKey,
+    ApiKeyAccess,
     App,
     MediaSettings,
     ProcessingMinutes,
@@ -171,6 +172,7 @@ export async function listApiKeys(
 export async function createApiKey(
     appId: string,
     name: string,
+    access: ApiKeyAccess = "read_write",
 ): Promise<
     | { success: true; key: string; apiKey: ApiKey }
     | { success: false; error: string }
@@ -178,7 +180,7 @@ export async function createApiKey(
     try {
         const response = await serverApi(
             `/api/apps/${encodeURIComponent(appId)}/keys`,
-            { method: "POST", body: JSON.stringify({ name }) },
+            { method: "POST", body: JSON.stringify({ name, access }) },
         );
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {

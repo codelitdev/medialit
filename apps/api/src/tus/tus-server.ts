@@ -18,11 +18,7 @@ import { PRESIGNED_URL_INVALID, UNAUTHORISED } from "../config/strings";
 import { User } from "@medialit/models";
 import { resolveAuth } from "../auth/resolve-auth";
 import { DATA_WRITE_SCOPE } from "../auth/options";
-import {
-    API_KEY_SCOPES,
-    hasScope,
-    insufficientScopeMessage,
-} from "../auth/scopes";
+import { hasScope, insufficientScopeMessage } from "../auth/scopes";
 import { validateUploadConstraints } from "../media/storage-middleware";
 import { newUploadTarget, parseUploadKey, startUpload } from "../media/ingest";
 import { hashTusWrites } from "../media/content-hash";
@@ -342,11 +338,10 @@ async function getUploadAuth(req: any): Promise<UploadAuth | TusError> {
     if (auth.status !== "authenticated" || !auth.appId) {
         return { status_code: 401, body: UNAUTHORISED };
     }
-    const scopes = auth.kind === "oauth" ? auth.scopes : API_KEY_SCOPES;
-    if (!hasScope(scopes, DATA_WRITE_SCOPE)) {
+    if (!hasScope(auth.scopes, DATA_WRITE_SCOPE)) {
         return {
             status_code: 403,
-            body: insufficientScopeMessage(DATA_WRITE_SCOPE),
+            body: insufficientScopeMessage(DATA_WRITE_SCOPE, auth.kind),
         };
     }
     return { user: auth.user, appId: auth.appId };

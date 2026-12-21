@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import type { ApiKey } from "@medialit/models";
+import type { ApiKey, ApiKeyAccess } from "@medialit/models";
 import { createApiKey, revokeApiKey } from "@/app/actions";
 import ApiKeyReveal from "@/components/api-key-reveal";
 import {
@@ -22,6 +22,28 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
     day: "numeric",
     timeZone: "UTC",
 });
+
+const ACCESS_OPTIONS: {
+    value: ApiKeyAccess;
+    label: string;
+    hint: string;
+}[] = [
+    {
+        value: "read_write",
+        label: "Read and write",
+        hint: "Upload, change and delete files, and manage webhooks and settings.",
+    },
+    {
+        value: "read",
+        label: "Read only",
+        hint: "List and fetch files, webhooks and settings. Can’t upload or change anything.",
+    },
+];
+
+const ACCESS_LABELS: Record<ApiKeyAccess, string> = {
+    read_write: "Read and write",
+    read: "Read only",
+};
 
 function formatDate(value: string | null): string {
     if (!value) return "Never";
@@ -57,6 +79,9 @@ export default function ApiKeysSection({
                                 <th className="py-2 pr-4 font-medium">Name</th>
                                 <th className="py-2 pr-4 font-medium">Key</th>
                                 <th className="py-2 pr-4 font-medium">
+                                    Access
+                                </th>
+                                <th className="py-2 pr-4 font-medium">
                                     Created
                                 </th>
                                 <th className="py-2 pr-4 font-medium">
@@ -73,6 +98,10 @@ export default function ApiKeysSection({
                                     <td className="py-2 pr-4">{key.name}</td>
                                     <td className="py-2 pr-4 font-mono">
                                         {key.keyPrefix}…
+                                    </td>
+                                    <td className="py-2 pr-4 whitespace-nowrap">
+                                        {ACCESS_LABELS[key.access] ??
+                                            ACCESS_LABELS.read_write}
                                     </td>
                                     <td className="py-2 pr-4">
                                         {formatDate(key.createdAt)}
@@ -152,6 +181,7 @@ function CreateKeyDialog({
     onOpenChange: (open: boolean) => void;
 }) {
     const [name, setName] = useState("");
+    const [access, setAccess] = useState<ApiKeyAccess>("read_write");
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const [secret, setSecret] = useState<string | null>(null);
@@ -160,6 +190,7 @@ function CreateKeyDialog({
         if (!next) {
             // The secret must not linger once the dialog closes.
             setName("");
+            setAccess("read_write");
             setError("");
             setSecret(null);
         }
@@ -170,7 +201,7 @@ function CreateKeyDialog({
         event.preventDefault();
         setPending(true);
         setError("");
-        const result = await createApiKey(appId, name.trim());
+        const result = await createApiKey(appId, name.trim(), access);
         setPending(false);
         if (!result.success) {
             setError(result.error);
@@ -221,6 +252,34 @@ function CreateKeyDialog({
                                 }
                             />
                         </div>
+                        <fieldset className="m-0 grid gap-2 border-0 p-0">
+                            <legend className="mb-2 p-0 text-xs font-semibold leading-4">
+                                Access
+                            </legend>
+                            {ACCESS_OPTIONS.map((option) => (
+                                <label
+                                    key={option.value}
+                                    className="flex cursor-pointer items-start gap-2"
+                                >
+                                    <input
+                                        type="radio"
+                                        name="api-key-access"
+                                        value={option.value}
+                                        checked={access === option.value}
+                                        onChange={() => setAccess(option.value)}
+                                        className="mt-1 accent-[color:var(--foreground)]"
+                                    />
+                                    <span className="grid gap-0.5">
+                                        <span className="text-[13px] leading-5">
+                                            {option.label}
+                                        </span>
+                                        <span className="text-[11px] leading-normal text-muted-foreground">
+                                            {option.hint}
+                                        </span>
+                                    </span>
+                                </label>
+                            ))}
+                        </fieldset>
                         {error ? (
                             <p className="inline-error" role="alert">
                                 {error}

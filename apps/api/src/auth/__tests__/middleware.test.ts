@@ -55,6 +55,7 @@ test("REST middleware maps API-key auth to internal IDs, never the secret", asyn
         userId: "user-1",
         appId: "internal-app",
         apiKeyId: "internal-key",
+        scopes: ["data:read"],
     }));
 
     await middleware(req, res as any, () => {
@@ -65,6 +66,7 @@ test("REST middleware maps API-key auth to internal IDs, never the secret", asyn
     assert.deepEqual(req.user, { id: "user-1" });
     assert.equal(req.appId, "internal-app");
     assert.equal(req.apiKeyId, "internal-key");
+    assert.deepEqual(req.scopes, ["data:read"]);
     assert.equal(req.apikey, undefined);
 });
 

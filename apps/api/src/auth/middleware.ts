@@ -1,6 +1,5 @@
 import { NextFunction, Response } from "express";
 import { AuthResult, resolveAuth, sendAuthError } from "./resolve-auth";
-import { API_KEY_SCOPES } from "./scopes";
 
 type AuthResolver = (input: {
     authorization?: unknown;
@@ -14,7 +13,7 @@ function applyAuthToRequest(req: any, auth: AuthResult) {
     // Internal IDs only; no secret ever reaches the request.
     req.appId = auth.appId;
     req.apiKeyId = auth.kind === "apikey" ? auth.apiKeyId : undefined;
-    req.scopes = auth.kind === "oauth" ? auth.scopes : API_KEY_SCOPES;
+    req.scopes = auth.scopes;
 }
 
 export function createAuthMiddleware(authResolver: AuthResolver = resolveAuth) {

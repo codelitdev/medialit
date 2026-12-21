@@ -37,6 +37,7 @@ import {
     user,
     webhookEndpoints,
     type ApiKeyCreatedByType,
+    type ApiKeyAccessLevel,
     type ProcessingStatus,
     type VideoStreaming,
     type MediaMetadata,
@@ -78,6 +79,7 @@ export type ApiKeyRecord = {
     name: string;
     keyHash: string;
     keyPrefix: string;
+    access: ApiKeyAccessLevel;
     expiresAt?: Date;
     lastUsedAt?: Date;
     revokedAt?: Date;
@@ -256,6 +258,7 @@ function mapApiKey(row: typeof apiKeys.$inferSelect): ApiKeyRecord {
         name: row.name,
         keyHash: row.keyHash,
         keyPrefix: row.keyPrefix,
+        access: row.access,
         expiresAt: row.expiresAt ?? undefined,
         lastUsedAt: row.lastUsedAt ?? undefined,
         revokedAt: row.revokedAt ?? undefined,
@@ -606,6 +609,8 @@ export async function insertApiKey(input: {
     createdByType: ApiKeyCreatedByType;
     createdById?: string;
     expiresAt?: Date;
+    /** Defaults to full access. */
+    access?: ApiKeyAccessLevel;
     /** When set, refuse with ApiKeyLimitError if the app already has this many
      * active keys. The app row is locked so concurrent creates can't race. */
     limit?: number;
@@ -640,6 +645,7 @@ export async function insertApiKey(input: {
                 name: input.name,
                 keyHash: input.keyHash,
                 keyPrefix: input.keyPrefix,
+                access: input.access ?? "read_write",
                 expiresAt: input.expiresAt,
                 createdByType: input.createdByType,
                 createdById: input.createdById,

@@ -1,0 +1,2 @@
+ALTER TABLE "api_keys" ADD COLUMN "access" text DEFAULT 'read_write' NOT NULL;--> statement-breakpoint
+ALTER TABLE "api_keys" ADD CONSTRAINT "api_keys_access_check" CHECK ("api_keys"."access" IN ('read', 'read_write'));
