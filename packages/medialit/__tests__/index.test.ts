@@ -524,6 +524,44 @@ describe("MediaLit", () => {
             );
         });
 
+        test("a failure carries Retry-After in seconds", async () => {
+            const respondWith = (status: number, headers: HeadersInit) => {
+                global.fetch = mock.fn(
+                    async () =>
+                        new Response(JSON.stringify({ error: "slow down" }), {
+                            status,
+                            headers,
+                        }),
+                ) as any;
+            };
+            respondWith(429, { "retry-after": "23" });
+            await assert.rejects(
+                client().get("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError &&
+                    err.status === 429 &&
+                    err.retryAfterSeconds === 23,
+            );
+            respondWith(503, {
+                "retry-after": new Date(Date.now() + 5_000).toUTCString(),
+            });
+            await assert.rejects(
+                client().seal("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError &&
+                    err.retryAfterSeconds !== null &&
+                    err.retryAfterSeconds >= 3 &&
+                    err.retryAfterSeconds <= 6,
+            );
+            respondWith(500, {});
+            await assert.rejects(
+                client().get("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError &&
+                    err.retryAfterSeconds === null,
+            );
+        });
+
         test("the specific errors are MediaLitRequestErrors", async () => {
             respond(412, { error: "changed", version: 4 });
             await assert.rejects(

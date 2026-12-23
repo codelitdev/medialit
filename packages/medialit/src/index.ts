@@ -190,10 +190,26 @@ export class MediaLitRequestError extends Error {
     constructor(
         message: string,
         readonly status: number,
+        /** How long to wait before retrying, from the response's
+         * `Retry-After` header, or null when it had none. MediaLit sends
+         * it with `429` (rate limited) and some `503`s. */
+        readonly retryAfterSeconds: number | null = null,
     ) {
         super(message);
         this.name = "MediaLitRequestError";
     }
+}
+
+/* Seconds from a `Retry-After` header, which holds seconds or an HTTP
+ * date; null when it is missing or unreadable. */
+function retryAfterSeconds(response: Response): number | null {
+    const value = response.headers?.get("retry-after")?.trim();
+    if (!value) return null;
+    if (/^\d+$/.test(value)) return Number(value);
+    const date = Date.parse(value);
+    return Number.isNaN(date)
+        ? null
+        : Math.max(0, Math.ceil((date - Date.now()) / 1000));
 }
 
 /** Thrown by `changes` when the cursor is older than the server keeps
@@ -238,7 +254,11 @@ async function throwFailure(
             typeof error?.version === "number" ? error.version : null,
         );
     }
-    throw new MediaLitRequestError(message, response.status);
+    throw new MediaLitRequestError(
+        message,
+        response.status,
+        retryAfterSeconds(response),
+    );
 }
 
 /* The If-Match header for a condition. */
