@@ -183,12 +183,25 @@ export type WebhookTestResult =
 // Type to handle both file paths and buffers/streams
 export type FileInput = string | Buffer | Readable;
 
+/** Thrown when the MediaLit API answers a request with an error. `status`
+ * is the HTTP status, for example 404 when the file is not there. The more
+ * specific errors below extend it. */
+export class MediaLitRequestError extends Error {
+    constructor(
+        message: string,
+        readonly status: number,
+    ) {
+        super(message);
+        this.name = "MediaLitRequestError";
+    }
+}
+
 /** Thrown by `changes` when the cursor is older than the server keeps
  * deletes (30 days). Sync again from the start: call `changes` without a
  * cursor. */
-export class CursorExpiredError extends Error {
+export class CursorExpiredError extends MediaLitRequestError {
     constructor(message = "The cursor is too old; sync again without one") {
-        super(message);
+        super(message, 410);
         this.name = "CursorExpiredError";
     }
 }
@@ -196,30 +209,36 @@ export class CursorExpiredError extends Error {
 /** Thrown by a write given `ifVersion` (or `replacesVersion`) when the file
  * has changed since: `version` is its version now, or null when it is
  * gone. Fetch it again, then retry or keep both copies. */
-export class PreconditionFailedError extends Error {
-    readonly status = 412;
+export class PreconditionFailedError extends MediaLitRequestError {
     constructor(
         message: string,
         readonly version: number | null,
     ) {
-        super(message);
+        super(message, 412);
         this.name = "PreconditionFailedError";
     }
 }
 
-/* Throws the error a failed response carries. */
+/* Throws the error a failed response carries: a `MediaLitRequestError` with
+ * the response's status, or a more specific one. The API puts its message
+ * in `error`, and a few routes in `message`. A body that isn't JSON falls
+ * back to `fallback`. */
 async function throwFailure(
     response: Response,
     fallback: string,
 ): Promise<never> {
     const error = await response.json().catch(() => ({}));
+    const message =
+        (typeof error?.error === "string" && error.error) ||
+        (typeof error?.message === "string" && error.message) ||
+        fallback;
     if (response.status === 412) {
         throw new PreconditionFailedError(
-            error.error || "The file has changed",
-            typeof error.version === "number" ? error.version : null,
+            message === fallback ? "The file has changed" : message,
+            typeof error?.version === "number" ? error.version : null,
         );
     }
-    throw new Error(error.error || fallback);
+    throw new MediaLitRequestError(message, response.status);
 }
 
 /* The If-Match header for a condition. */
@@ -395,9 +414,8 @@ export class MediaLit {
             body: JSON.stringify(changes),
         });
 
-        if (!response.ok) {
+        if (!response.ok)
             await throwFailure(response, "Failed to update media");
-        }
 
         return response.json();
     }
@@ -512,10 +530,7 @@ export class MediaLit {
             },
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to get media");
-        }
+        if (!response.ok) await throwFailure(response, "Failed to get media");
 
         return response.json();
     }
@@ -547,10 +562,7 @@ export class MediaLit {
             body: JSON.stringify({ page, limit, ...filters }),
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to list media");
-        }
+        if (!response.ok) await throwFailure(response, "Failed to list media");
 
         return response.json();
     }
@@ -569,10 +581,8 @@ export class MediaLit {
             body: JSON.stringify({ folder }),
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to list folders");
-        }
+        if (!response.ok)
+            await throwFailure(response, "Failed to list folders");
 
         return response.json();
     }
@@ -603,12 +613,10 @@ export class MediaLit {
 
         if (response.status === 410) {
             const error = await response.json().catch(() => ({}));
-            throw new CursorExpiredError(error.message);
+            throw new CursorExpiredError(error.message || undefined);
         }
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to list changes");
-        }
+        if (!response.ok)
+            await throwFailure(response, "Failed to list changes");
 
         return response.json();
     }
@@ -634,10 +642,8 @@ export class MediaLit {
             },
         );
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.message || "Failed to get signature");
-        }
+        if (!response.ok)
+            await throwFailure(response, "Failed to get signature");
 
         const result = await response.json();
         return result.signature;
@@ -652,10 +658,7 @@ export class MediaLit {
             },
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to get count");
-        }
+        if (!response.ok) await throwFailure(response, "Failed to get count");
 
         const result = await response.json();
         return result.count;
@@ -670,10 +673,7 @@ export class MediaLit {
             },
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(error.error || "Failed to get stats");
-        }
+        if (!response.ok) await throwFailure(response, "Failed to get stats");
 
         return response.json();
     }
@@ -687,12 +687,8 @@ export class MediaLit {
             },
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(
-                error.error || error.message || "Failed to get media settings",
-            );
-        }
+        if (!response.ok)
+            await throwFailure(response, "Failed to get media settings");
 
         return response.json();
     }
@@ -709,14 +705,8 @@ export class MediaLit {
             }),
         });
 
-        if (!response.ok) {
-            const error = await response.json();
-            throw new Error(
-                error.error ||
-                    error.message ||
-                    "Failed to update media settings",
-            );
-        }
+        if (!response.ok)
+            await throwFailure(response, "Failed to update media settings");
     }
 
     private async webhookRequest<T>(
@@ -735,10 +725,7 @@ export class MediaLit {
                 body: JSON.stringify(body),
             },
         );
-        if (!response.ok) {
-            const error = await response.json().catch(() => ({}));
-            throw new Error(error.error || failure);
-        }
+        if (!response.ok) await throwFailure(response, failure);
         return response.json();
     }
 

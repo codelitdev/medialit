@@ -1,6 +1,11 @@
 import { describe, test, mock, beforeEach } from "node:test";
 import assert from "node:assert";
-import { CursorExpiredError, MediaLit, PreconditionFailedError } from "../src";
+import {
+    CursorExpiredError,
+    MediaLit,
+    MediaLitRequestError,
+    PreconditionFailedError,
+} from "../src";
 import { Readable } from "stream";
 import { mkdtemp, rm, writeFile } from "fs/promises";
 import { tmpdir } from "os";
@@ -465,6 +470,69 @@ describe("MediaLit", () => {
                     err instanceof PreconditionFailedError &&
                     err.version === null,
             );
+        });
+
+        test("a failed request throws MediaLitRequestError with the status", async () => {
+            respond(404, { error: "Media not found" });
+            await assert.rejects(
+                client().get("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError &&
+                    err.status === 404 &&
+                    err.message === "Media not found",
+            );
+            await assert.rejects(
+                client().delete("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError && err.status === 404,
+            );
+            await assert.rejects(
+                client().seal("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError && err.status === 404,
+            );
+        });
+
+        test("a failure reads `message` when the body has no `error`", async () => {
+            respond(403, { message: "Not allowed" });
+            await assert.rejects(
+                client().getSignature(),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError &&
+                    err.status === 403 &&
+                    err.message === "Not allowed",
+            );
+        });
+
+        test("a failure without a JSON body keeps the status", async () => {
+            global.fetch = mock.fn(
+                async () =>
+                    ({
+                        ok: false,
+                        status: 502,
+                        json: async () => {
+                            throw new SyntaxError("Unexpected token <");
+                        },
+                    }) as unknown as Response,
+            ) as any;
+            await assert.rejects(
+                client().get("m1"),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError &&
+                    err.status === 502 &&
+                    err.message === "Failed to get media",
+            );
+        });
+
+        test("the specific errors are MediaLitRequestErrors", async () => {
+            respond(412, { error: "changed", version: 4 });
+            await assert.rejects(
+                client().delete("m1", { ifVersion: 3 }),
+                (err: unknown) =>
+                    err instanceof MediaLitRequestError && err.status === 412,
+            );
+            assert.strictEqual(new CursorExpiredError().status, 410);
+            assert.ok(new CursorExpiredError() instanceof MediaLitRequestError);
         });
 
         test("replace sends replacesVersion", async () => {
