@@ -327,6 +327,7 @@ The SDK implements consistent error handling:
 
 4. **API Errors**:
     - When the API answers with an error, methods throw a `MediaLitRequestError`. Its `status` is the HTTP status, for example `404` when the file is not there, and its `message` is the API's error message.
+    - `retryAfterSeconds` is how long to wait before retrying, from the response's `Retry-After` header, or `null` without one. MediaLit sends it with `429` (rate limited) and some `503`s.
     - `PreconditionFailedError` (412) and `CursorExpiredError` (410) extend `MediaLitRequestError`.
 
 Example:
