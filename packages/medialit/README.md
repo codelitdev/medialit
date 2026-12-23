@@ -321,8 +321,13 @@ The SDK implements consistent error handling:
     - Error message: "API Key is required"
 
 3. **File Input Validation**:
+
     - Throws error for invalid file inputs
     - Error message: "Invalid file input. Must be a file path, Buffer, or Readable stream"
+
+4. **API Errors**:
+    - When the API answers with an error, methods throw a `MediaLitRequestError`. Its `status` is the HTTP status, for example `404` when the file is not there, and its `message` is the API's error message.
+    - `PreconditionFailedError` (412) and `CursorExpiredError` (410) extend `MediaLitRequestError`.
 
 Example:
 
@@ -330,7 +335,9 @@ Example:
 try {
     const media = await medialit.upload(file);
 } catch (error) {
-    if (error.message.includes("server-side Node.js environment")) {
+    if (error instanceof MediaLitRequestError && error.status === 404) {
+        console.error("No such file");
+    } else if (error.message.includes("server-side Node.js environment")) {
         console.error("SDK cannot be used in browser environment");
     } else if (error.message === "API Key is required") {
         console.error("Missing API key configuration");
