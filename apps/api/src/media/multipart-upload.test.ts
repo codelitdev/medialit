@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import http, { type Server } from "node:http";
+import net from "node:net";
 import type { AddressInfo } from "node:net";
 import type { Readable } from "node:stream";
 import { after, before, beforeEach, describe, test } from "node:test";
@@ -181,6 +182,34 @@ describe("receiveMultipartUpload", () => {
         const result = (await outcome) as ReceivedUpload;
         assert.ok(!(result instanceof Error));
         assert.equal(result.size, MAX);
+    });
+
+    test("fails, and does not crash, on a form with no closing boundary", async () => {
+        // busboy destroys the open file stream with "Unexpected end of form".
+        // Without an error listener on that stream this is an uncaught
+        // exception that stops the process; here it must become a 400.
+        const body =
+            "--X\r\n" +
+            'Content-Disposition: form-data; name="file"; filename="a.txt"\r\n' +
+            "Content-Type: text/plain\r\n\r\n" +
+            "hello";
+        const { address, port } = server.address() as AddressInfo;
+        await new Promise<void>((resolve) => {
+            const sock = net.connect(port, address, () => {
+                sock.write(
+                    `POST / HTTP/1.1\r\nHost: x\r\n` +
+                        `Content-Type: multipart/form-data; boundary=X\r\n` +
+                        `Content-Length: ${Buffer.byteLength(body)}\r\n` +
+                        `Connection: close\r\n\r\n${body}`,
+                );
+            });
+            sock.on("data", () => {});
+            sock.on("close", () => resolve());
+            sock.on("error", () => resolve());
+        });
+        const result = await outcome;
+        assert.ok(result instanceof UploadRejectedError, String(result));
+        assert.equal(result.status, 400);
     });
 
     test("rejects a form without a file", async () => {

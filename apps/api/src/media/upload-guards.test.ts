@@ -216,3 +216,13 @@ describe("upload guards", () => {
         assert.equal((await response.json()).appId, appId);
     });
 });
+
+test("rejects a NUL-byte signature with 404 and keeps the process up", async () => {
+    // A malformed signature must be refused before the DB query: PostgreSQL
+    // rejects a NUL in a text parameter, and an unhandled rejection there
+    // would stop the API process.
+    const res = await fetch(`${baseUrl}/media/create?signature=%00`, {
+        method: "POST",
+    });
+    assert.equal(res.status, 404);
+});

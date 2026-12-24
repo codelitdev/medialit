@@ -111,6 +111,10 @@ export function hashTusWrites(
                 done(null, chunk);
             },
         });
+        // Without its own listener, destroying tap with the source error would
+        // surface as an uncaught 'error' event and stop the process; the store
+        // write still rejects when it reads the destroyed stream.
+        tap.on("error", () => {});
         src.on("error", (err) => tap.destroy(err));
         src.pipe(tap);
         try {

@@ -7,7 +7,7 @@
 
 /** The characters MediaLit rejects in a unique path, as Windows does. */
 // eslint-disable-next-line no-control-regex
-const INVALID_CHARS = /[<>:"|?*\u0000-\u001f\u007f]/;
+const INVALID_CHARS = /[<>:"|?*\\\u0000-\u001f\u007f]/;
 const MAX_SEGMENT = 255;
 const MAX_PATH = 1024;
 
