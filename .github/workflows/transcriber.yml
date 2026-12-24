@@ -12,6 +12,7 @@ on:
     paths: &image-inputs
       - "apps/transcribe/**"
       - "apps/api/Dockerfile"
+      - "apps/api/docker/**"
       - "apps/api/package.json"
       - "apps/api/src/transcription/**"
       - "packages/images/package.json"

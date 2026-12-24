@@ -1,7 +1,6 @@
 # Install and build run on the build machine's own platform ($BUILDPLATFORM):
 # the output is JavaScript, the same for every target, and emulating arm64 on
-# an x86 builder (or the reverse) is several times slower. Only the runtime
-# stage below is the target platform, with sharp's native binaries for it.
+# an x86 builder (or the reverse) is several times slower.
 FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS deps
 WORKDIR /app
 
@@ -29,44 +28,49 @@ RUN bun --filter @medialit/uploader build
 RUN bun --filter @medialit/react build
 RUN bun --filter @medialit/web build
 
-# sharp (Next.js image optimization) is the one native module traced into the
-# standalone output. Fetch its binaries for the target platform, at the
-# version the lockfile resolved, without running anything for that platform.
-# The runner is Alpine, so fetch the musl builds (on a glibc build machine bun
-# would fetch only glibc ones).
-ARG TARGETARCH
-RUN version=$(sed -n 's/^ *"sharp": \["sharp@\([0-9.]*\)".*/\1/p' bun.lock | head -n 1) \
-    && test -n "$version" \
-    && mkdir -p /target-sharp && cd /target-sharp \
-    && printf '{"dependencies":{"sharp":"%s"}}' "$version" > package.json \
-    && bun install --production --os=linux --libc=musl \
-        --cpu=$([ "$TARGETARCH" = amd64 ] && echo x64 || echo "$TARGETARCH")
+# Next.js copies these into the standalone server, which never loads them:
+# sharp is only for its image optimizer, which next.config.js turns off
+# (`unoptimized`), and the font metrics are for builds. sharp is also the only
+# native module, so without it the output is the same for every platform.
+RUN grep -q "unoptimized: true" apps/web/next.config.js \
+    && cd apps/web/.next/standalone/node_modules/.bun \
+    && rm -rf sharp@* @img+* node_modules/sharp node_modules/@img \
+        next@*/node_modules/sharp next@*/node_modules/@img \
+        next@*/node_modules/next/dist/server/capsize-font-metrics.json \
+    && if find /app/apps/web/.next/standalone -name '*.node' | grep .; then \
+        echo "The standalone server has a native module" >&2; exit 1; \
+    fi
 
-FROM node:22-alpine AS runner
+# Node.js and the libraries it needs, without npm, yarn or a package manager.
+# apk installs them for the target platform into an empty directory, so
+# nothing is emulated. --no-scripts: they would run on the target platform.
+# busybox-binsh is a shell for debugging.
+FROM --platform=$BUILDPLATFORM alpine:3.22 AS rootfs
+ARG TARGETARCH
+RUN arch=$(case "$TARGETARCH" in amd64) echo x86_64 ;; arm64) echo aarch64 ;; *) echo "$TARGETARCH" ;; esac) \
+    && mkdir -p /rootfs/etc/apk /rootfs/app \
+    && cp /etc/apk/repositories /rootfs/etc/apk/ \
+    && apk add --root /rootfs --initdb --arch "$arch" \
+        --keys-dir "/usr/share/apk/keys/$arch" --no-cache --no-scripts \
+        "nodejs~22" busybox-binsh \
+    && rm -rf /rootfs/dev /rootfs/proc /rootfs/lib/apk/exec \
+    && install -d -m 1777 /rootfs/tmp \
+    && printf 'root:x:0:0:root:/root:/bin/sh\nnextjs:x:1001:1001::/home/nextjs:/sbin/nologin\n' > /rootfs/etc/passwd \
+    && printf 'root:x:0:\nnodejs:x:1001:\n' > /rootfs/etc/group
+
+FROM scratch
+COPY --from=rootfs /rootfs/ /
 WORKDIR /app
 
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV HOSTNAME=0.0.0.0
 ENV PORT=3000
 
-RUN addgroup --system --gid 1001 nodejs \
-    && adduser --system --uid 1001 --ingroup nodejs nextjs
-
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
-COPY --from=builder --chown=nextjs:nodejs /app/apps/web/public ./apps/web/public
-# Put the target platform's sharp binaries (@img/sharp-*, which include
-# libvips) beside each traced copy of sharp. Packages already there (the
-# build platform's, or JavaScript ones such as @img/colour) are left as is.
-COPY --from=builder /target-sharp/node_modules/@img /tmp/target-img
-RUN for dir in $(find node_modules -type d -path '*/node_modules/sharp'); do \
-        mkdir -p "$dir/../@img"; \
-        for pkg in /tmp/target-img/sharp-*; do \
-            [ -e "$dir/../@img/${pkg##*/}" ] || cp -R "$pkg" "$dir/../@img/"; \
-        done; \
-    done \
-    && rm -rf /tmp/target-img
+COPY --from=builder --chown=1001:1001 /app/apps/web/.next/standalone ./
+COPY --from=builder --chown=1001:1001 /app/apps/web/.next/static ./apps/web/.next/static
+COPY --from=builder --chown=1001:1001 /app/apps/web/public ./apps/web/public
 
 USER nextjs
 EXPOSE 3000

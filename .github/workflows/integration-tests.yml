@@ -63,3 +63,50 @@ jobs:
           name: api-log
           path: ${{ runner.temp }}/api.log
           if-no-files-found: ignore
+
+  # The same tests against the Docker image. It has its own build of ffmpeg
+  # and cwebp and a bundled API, which the job above doesn't use.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - uses: docker/setup-buildx-action@v3
+
+      # Compiling ffmpeg takes minutes, so its layers are cached.
+      - name: Build the API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./apps/api/Dockerfile
+          load: true
+          tags: medialit:check
+          cache-from: type=gha,scope=api-check
+          cache-to: type=gha,mode=max,scope=api-check
+
+      # The Postgres tests run from the source and need them here too.
+      - name: Install ffmpeg and webp
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg webp
+
+      - run: bun install --frozen-lockfile
+
+      - name: Run integration tests against the image
+        run: bash packages/integration-tests/scripts/run-with-local-stack.sh
+        env:
+          MEDIALIT_STACK_IMAGE: medialit:check
+          API_LOG: ${{ runner.temp }}/api.log
+
+      - name: Upload the API log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-api-log
+          path: ${{ runner.temp }}/api.log
+          if-no-files-found: ignore

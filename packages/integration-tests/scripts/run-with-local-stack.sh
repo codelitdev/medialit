@@ -6,6 +6,11 @@
 #
 #   bun run test:integration:stack
 #
+# With MEDIALIT_STACK_IMAGE=<image>, the migrations, the API, the worker and
+# the jobs command run in that Docker image instead of from the source. That
+# checks the image itself: its ffmpeg and cwebp are built for MediaLit and its
+# JavaScript is bundled, so the source passing doesn't prove the image works.
+#
 # It uses its own Compose project and ports, so it does not touch your dev
 # stack or apps/api/.env, and removes everything when it finishes. Set
 # MEDIALIT_STACK_KEEP=true to leave the stack running for debugging.
@@ -25,6 +30,7 @@ worker_port="${WORKER_PORT:-8011}"
 workdir="$(mktemp -d)"
 api_log="${API_LOG:-$workdir/api.log}"
 worker_log="${WORKER_LOG:-$workdir/worker.log}"
+image="${MEDIALIT_STACK_IMAGE:-}"
 compose=(docker compose -p "$project" -f docker-compose.local.yml)
 api_pid=""
 worker_pid=""
@@ -88,8 +94,35 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
     echo "::add-mask::$api_key"
 fi
 
+# run_api <script> [arguments]: runs a script of the API package, from the
+# source or in the image. In the image it gets the settings above, on the
+# host's network. Call it in a subshell: it replaces the shell, so in the
+# background its process ID is bun's, or the docker client's, which passes
+# signals on.
+stack_env=()
+if [[ -n "$image" ]]; then
+    export TEMP_FILE_DIR_FOR_UPLOADS=/tmp/medialit-uploads
+    for name in $(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' apps/api/.env.example) \
+        MEDIALIT_BOOTSTRAP_API_KEY MEDIALIT_DEPLOYMENT_MODE \
+        MAX_STORAGE_ALLOWED_NOT_SUBSCRIBED API_RATE_LIMIT_PER_MINUTE \
+        MCP_RATE_LIMIT_PER_MINUTE PROCESSING_MINUTES_FREE WORKER_PORT \
+        WORKER_CLASSES TRANSCRIBER; do
+        stack_env+=(--env "$name")
+    done
+fi
+run_api() {
+    if [[ -n "$image" ]]; then
+        set -- docker run --rm --network host "${stack_env[@]}" "$image" \
+            bun "apps/api/$1" "${@:2}"
+    else
+        cd apps/api
+        set -- bun "$@"
+    fi
+    exec "$@"
+}
+
 echo "--- Migrating the database"
-(cd apps/api && bun src/db/migrate.ts)
+(run_api src/db/migrate.ts)
 
 echo "--- Running the job queue tests against this Postgres"
 # They create and drop databases of their own on the same server.
@@ -116,7 +149,7 @@ wait_ready() {
 export PROCESSING_MINUTES_FREE=30
 
 echo "--- Starting the API on port $api_port"
-(cd apps/api && exec bun src/index.ts) >"$api_log" 2>&1 &
+(run_api src/index.ts) >"$api_log" 2>&1 &
 api_pid=$!
 wait_ready API "$api_pid" "$api_port"
 
@@ -142,9 +175,9 @@ fi
 echo "--- Starting the worker on port $worker_port"
 # One worker for every class, captions included, with the fake transcriber:
 # the real one runs in its own image, checked by check-transcriber.sh.
-(cd apps/api && WORKER_PORT="$worker_port" \
-    WORKER_CLASSES=cpu,io,video,transcribe TRANSCRIBER=fake \
-    exec bun src/worker.ts) >"$worker_log" 2>&1 &
+(export WORKER_PORT="$worker_port" \
+    WORKER_CLASSES=cpu,io,video,transcribe TRANSCRIBER=fake
+    run_api src/worker.ts) >"$worker_log" 2>&1 &
 worker_pid=$!
 wait_ready worker "$worker_pid" "$worker_port"
 
@@ -177,7 +210,7 @@ for type in uploads.tus_cleanup media.temp_cleanup media.stale_upload_cleanup jo
 done
 
 echo "--- Checking the jobs command against the stack's Postgres"
-stats="$(cd apps/api && bun run --silent jobs stats)"
+stats="$(run_api scripts/jobs.ts stats)"
 echo "$stats"
 grep -Eq "^jobs\.prune +[0-9]+ +[0-9]+ +[1-9]" <<<"$stats" || {
     echo "jobs stats did not count the succeeded jobs.prune run"
@@ -187,11 +220,11 @@ grep -q "Live workers: 1" <<<"$stats" || {
     echo "jobs stats did not count the running worker"
     exit 1
 }
-(cd apps/api && bun run --silent jobs workers) | grep -Eq "cpu,io,video,transcribe .* yes$" || {
+(run_api scripts/jobs.ts workers) | grep -Eq "cpu,io,video,transcribe .* yes$" || {
     echo "jobs workers did not list the running worker as live"
     exit 1
 }
-(cd apps/api && bun run --silent jobs list --status succeeded --type jobs.prune) |
+(run_api scripts/jobs.ts list --status succeeded --type jobs.prune) |
     grep -q "jobs.prune" || {
     echo "jobs list did not find the jobs.prune run"
     exit 1
