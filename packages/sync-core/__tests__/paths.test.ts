@@ -37,6 +37,8 @@ describe("paths", () => {
         expect(pathProblem("dir./a.jpg")).toMatch(/ends with/);
         expect(pathProblem("a.jpg ")).toMatch(/ends with/);
         expect(pathProblem("x".repeat(256))).toMatch(/longer than 255/);
+        expect(pathProblem("..\\x.bat")).toMatch(/character/);
+        expect(pathProblem("a\\b.jpg")).toMatch(/character/);
     });
 
     test("names conflict copies", () => {

@@ -21,9 +21,24 @@ export default async function signature(
 ) {
     const signature = getSignatureFromReq(req);
 
-    const response = await preSignedUrlService.getUserAndGroupFromPresignedUrl(
-        signature as string,
-    );
+    // A malformed signature (e.g. a NUL byte, which PostgreSQL rejects in a
+    // text parameter) must not reach the query as an unhandled rejection.
+    if (
+        typeof signature !== "string" ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(signature)
+    ) {
+        return res.status(404).json({ error: PRESIGNED_URL_INVALID });
+    }
+
+    let response;
+    try {
+        response =
+            await preSignedUrlService.getUserAndGroupFromPresignedUrl(
+                signature,
+            );
+    } catch (err) {
+        return next(err);
+    }
     if (response.status === "account_inactive") {
         return res.status(403).json({
             error: "account_inactive",

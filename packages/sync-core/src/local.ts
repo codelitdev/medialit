@@ -8,7 +8,7 @@ import {
     stat,
     unlink,
 } from "node:fs/promises";
-import { dirname, join, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { nfc } from "./paths";
 
 export interface LocalFile {
@@ -81,9 +81,16 @@ export async function hashFile(file: string): Promise<string> {
     return hash.digest("hex");
 }
 
-/** The absolute path of a relative "/" path. */
+/** The absolute path of a relative "/" path, guaranteed to stay under
+ * `root`. Throws when the parts would escape it (e.g. a `..` segment, or a
+ * backslash that Windows treats as a separator). */
 export function absolute(root: string, relPath: string): string {
-    return join(root, ...relPath.split("/"));
+    const abs = join(root, ...relPath.split("/"));
+    const rel = relative(root, abs);
+    if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) {
+        throw new Error(`Path escapes the sync root: ${relPath}`);
+    }
+    return abs;
 }
 
 /**

@@ -112,6 +112,12 @@ export function receiveMultipartUpload(
         });
 
         parser.on("file", (name, file, info) => {
+            // A pipe does not forward a source error; without a listener an
+            // early-ended form (busboy destroys the open file stream) would be
+            // an uncaught exception and stop the process.
+            file.on("error", (err: Error) => {
+                fail(new UploadRejectedError(400, err.message));
+            });
             if (name !== "file" || target) {
                 file.resume();
                 return;

@@ -19,10 +19,12 @@ export function authenticateUpload(
     next: NextFunction,
 ): void {
     if (getSignatureFromReq(req)) {
-        void signatureMiddleware(req as any, res, next);
+        signatureMiddleware(req as any, res, next).catch(next);
         return;
     }
-    void apikey(req, res, () => requireScope(DATA_WRITE_SCOPE)(req, res, next));
+    apikey(req, res, () =>
+        requireScope(DATA_WRITE_SCOPE)(req, res, next),
+    ).catch(next);
 }
 
 /** `Content-Length` covers the whole multipart body; allow this much for the
@@ -39,21 +41,26 @@ export async function preflightUploadSize(
     res: Response,
     next: NextFunction,
 ): Promise<void> {
-    const declared = Number(req.headers["content-length"]);
-    if (!Number.isFinite(declared) || declared <= 0) {
+    try {
+        const declared = Number(req.headers["content-length"]);
+        if (!Number.isFinite(declared) || declared <= 0) {
+            next();
+            return;
+        }
+        const validation = await validateUploadConstraints({
+            size: Math.max(0, declared - MULTIPART_OVERHEAD_BYTES),
+            user: req.user,
+        });
+        if (!validation.valid) {
+            const status =
+                validation.reason === "file_size_exceeded" ? 400 : 403;
+            res.status(status).json({ error: validation.error });
+            return;
+        }
         next();
-        return;
+    } catch (err) {
+        next(err);
     }
-    const validation = await validateUploadConstraints({
-        size: Math.max(0, declared - MULTIPART_OVERHEAD_BYTES),
-        user: req.user,
-    });
-    if (!validation.valid) {
-        const status = validation.reason === "file_size_exceeded" ? 400 : 403;
-        res.status(status).json({ error: validation.error });
-        return;
-    }
-    next();
 }
 
 /**
