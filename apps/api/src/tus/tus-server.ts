@@ -40,6 +40,7 @@ import {
 } from "../media/replace";
 import { createTusUpload } from "./queries";
 import mediaService from "../media/service";
+import { toHeaderJson } from "./utils";
 
 /**
  * Streams tus uploads into S3 multipart uploads. Each upload ID is the
@@ -119,7 +120,7 @@ export const server = new Server({
             });
             return {
                 headers: {
-                    media: JSON.stringify(media),
+                    media: toHeaderJson(media),
                 },
             };
         } catch (err: any) {
