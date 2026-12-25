@@ -37,4 +37,4 @@ Set `MEDIALIT_EXPECTED_MAX_STORAGE` to the storage limit, in bytes, that the tes
 
 In the MediaLit repository, run them with `bun run test:integration`, or `bun --filter @medialit/integration-tests <script>` with `synthetic`, `test:rest`, `test:mcp` or `test:cli`.
 
-To run all three suites against a fresh local stack (Postgres, RustFS and Mailpit from `docker-compose.local.yml`, plus the API), the same way the pull request check does, run `bun run test:integration:stack` from the repository root. It needs Docker, uses its own ports, and leaves your dev stack and `apps/api/.env` alone.
+To run all three suites against a fresh local stack (Postgres, RustFS and Mailpit from `docker-compose.local.yml`, plus the API), the same way the pull request check does, run `bun run test:integration:stack` from the repository root. Set `MEDIALIT_STACK_IMAGE` to a Docker image built from `apps/api/Dockerfile` to run the API, the worker and the migrations in that image instead of from the source. It needs Docker, uses its own ports, and leaves your dev stack and `apps/api/.env` alone.

@@ -8,22 +8,28 @@
 # CI builds it with the API image of the same release tag, so the worker
 # code always matches the API.
 ARG API_IMAGE=codelit/medialit:latest
-FROM ${API_IMAGE}
+FROM ${API_IMAGE} AS api
 
-USER root
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends python3 python3-venv \
-    && rm -rf /var/lib/apt/lists/*
+# The API image has no package manager, so Python is put together here, on the
+# build machine's own platform, and copied over it.
+FROM --platform=$BUILDPLATFORM debian:trixie-slim AS python
+ARG TARGETARCH
+RUN dpkg --add-architecture "$TARGETARCH" \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        binutils-aarch64-linux-gnu binutils-x86-64-linux-gnu ca-certificates \
+        python3 python3-pip
+COPY --from=api / /api
+COPY apps/transcribe/requirements.txt apps/transcribe/av_stub.py apps/transcribe/build-python.sh /
+RUN sh /build-python.sh "$TARGETARCH" /requirements.txt /api /rootfs \
+    && install -d -o 1000 -g 1000 /rootfs/var/lib/medialit/models
 
-COPY apps/transcribe/requirements.txt /opt/transcribe/requirements.txt
-RUN python3 -m venv /opt/transcribe/venv \
-    && /opt/transcribe/venv/bin/pip install --no-cache-dir \
-        -r /opt/transcribe/requirements.txt
+FROM api
+COPY --from=python /rootfs/ /
 
 # The model isn't in the image. The worker downloads it when it starts, into
 # TRANSCRIBE_MODEL_CACHE_DIR (mount a persistent volume there), pinned to a
 # repository and commit (apps/api/src/transcription/model.ts).
-RUN mkdir -p /var/lib/medialit/models && chown bun:bun /var/lib/medialit/models
 COPY apps/transcribe/download_model.py /opt/transcribe/download_model.py
 COPY apps/transcribe/transcribe.py /opt/transcribe/transcribe.py
 
@@ -34,5 +40,4 @@ ENV TRANSCRIBE_PYTHON=/opt/transcribe/venv/bin/python \
     WORKER_CLASSES=transcribe \
     HF_HUB_OFFLINE=1
 
-USER bun
 CMD ["bun", "apps/api/src/worker.ts"]
