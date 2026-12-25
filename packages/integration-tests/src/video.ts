@@ -109,6 +109,28 @@ export async function runVideoIntegrationTests(
         }
     }
 
+    /** Processing settles just before the poster is copied over the public
+     * thumb.webp; until then its URL is a signed one for the private file.
+     * Returns the poster once it is published, or as it is after 30 s. */
+    async function waitForPublishedPoster(
+        mediaId: unknown,
+    ): Promise<JsonObject> {
+        const deadline = Date.now() + 30_000;
+        for (;;) {
+            const media = await api(
+                `media/get/${encodeURIComponent(String(mediaId))}`,
+            );
+            const poster = object(object(media.derivatives).thumbnail);
+            if (
+                /\/thumb\.webp(\?|$)/.test(String(poster.url)) ||
+                Date.now() > deadline
+            ) {
+                return poster;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+        }
+    }
+
     /** Polls a media item until its captions settle. */
     async function waitForCaptions(
         mediaId: unknown,
@@ -333,7 +355,7 @@ export async function runVideoIntegrationTests(
             assert.deepEqual(sealed.processing, { status: "processing" });
             const done = await waitForProcessing(uploaded.mediaId);
             assert.deepEqual(done.processing, { status: "ready" });
-            const poster = object(object(done.derivatives).thumbnail);
+            const poster = await waitForPublishedPoster(uploaded.mediaId);
             assert.equal(poster.status, "ready");
             assert.match(String(poster.url), /\/thumb\.webp(\?|$)/);
             const posterBytes = Buffer.from(
