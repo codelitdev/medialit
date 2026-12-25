@@ -493,6 +493,14 @@ describe("seal", { skip }, () => {
             mimeType: "video/mp4",
             fileName: "slow.mp4",
         });
+        // A bucket far away takes seconds, and still gives metadata.
+        const distant = await upload(await readFile(videoPath), {
+            mimeType: "video/mp4",
+            fileName: "distant.mp4",
+        });
+        await setControl("probe-sleep", "3");
+        assert.equal((await sealIt(distant.mediaId)).metadata?.width, 160);
+
         await setControl("probe-sleep", "10");
         const startedAt = Date.now();
         const sealedSlow = await sealIt(slow.mediaId);

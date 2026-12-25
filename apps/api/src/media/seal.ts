@@ -839,8 +839,10 @@ function reportSealed(
     });
 }
 
-/** ffprobe's limits at seal: seal waits for it (D2). */
-export const SEAL_PROBE_TIMEOUT_MS = 2_000;
+/** ffprobe's limits at seal: seal waits for it (D2). ffprobe opens a new
+ * connection for every seek, so with a bucket on another continent an
+ * ordinary MP4 takes 3 to 4 s. */
+export const SEAL_PROBE_TIMEOUT_MS = 6_000;
 export const SEAL_PROBE_BYTES = 2_000_000;
 /** Enough of an image's start for its header in practice; a JPEG whose
  * frame header comes later gets no metadata. */
