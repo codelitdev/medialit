@@ -37,6 +37,9 @@ const result = await Bun.build({
     // Not minified further: logs and error reports show function and class
     // names, and Bun prints the line an uncaught error comes from.
     minify: { syntax: true },
+    // Without this, Bun writes the build machine's NODE_ENV ("development")
+    // into the bundle, and the one set where the image runs is ignored.
+    define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
     sourcemap: "linked",
     // Serves its own files from disk, so it stays a package.
     external: ["swagger-ui-dist"],

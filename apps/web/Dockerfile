@@ -44,6 +44,8 @@ RUN grep -q "unoptimized: true" apps/web/next.config.js \
 # Node.js and the libraries it needs, without npm, yarn or a package manager.
 # apk installs them for the target platform into an empty directory, so
 # nothing is emulated. --no-scripts: they would run on the target platform.
+# That also skips the one that writes the CA list, so ca-certificates-bundle
+# brings it as a file: without it every HTTPS request from Node.js fails.
 # busybox-binsh is a shell for debugging.
 FROM --platform=$BUILDPLATFORM alpine:3.22 AS rootfs
 ARG TARGETARCH
@@ -52,7 +54,7 @@ RUN arch=$(case "$TARGETARCH" in amd64) echo x86_64 ;; arm64) echo aarch64 ;; *)
     && cp /etc/apk/repositories /rootfs/etc/apk/ \
     && apk add --root /rootfs --initdb --arch "$arch" \
         --keys-dir "/usr/share/apk/keys/$arch" --no-cache --no-scripts \
-        "nodejs~22" busybox-binsh \
+        "nodejs~22" ca-certificates-bundle busybox-binsh \
     && rm -rf /rootfs/dev /rootfs/proc /rootfs/lib/apk/exec \
     && install -d -m 1777 /rootfs/tmp \
     && printf 'root:x:0:0:root:/root:/bin/sh\nnextjs:x:1001:1001::/home/nextjs:/sbin/nologin\n' > /rootfs/etc/passwd \

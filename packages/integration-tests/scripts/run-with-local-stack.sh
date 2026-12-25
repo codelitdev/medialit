@@ -102,6 +102,9 @@ fi
 stack_env=()
 if [[ -n "$image" ]]; then
     export TEMP_FILE_DIR_FOR_UPLOADS=/tmp/medialit-uploads
+    # The image runs in production mode, which refuses this stack's http://
+    # URLs.
+    stack_env+=(--env NODE_ENV=development)
     for name in $(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' apps/api/.env.example) \
         MEDIALIT_BOOTSTRAP_API_KEY MEDIALIT_DEPLOYMENT_MODE \
         MAX_STORAGE_ALLOWED_NOT_SUBSCRIBED API_RATE_LIMIT_PER_MINUTE \

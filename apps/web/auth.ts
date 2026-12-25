@@ -1,7 +1,6 @@
 "use server";
 
 import { cookies } from "next/headers";
-import { redirect } from "next/navigation";
 import { apiBase } from "@/lib/server-api";
 
 export interface SessionUser {
@@ -41,24 +40,4 @@ export async function auth(): Promise<Session | null> {
             name: data.user.name,
         },
     };
-}
-
-export async function signOut() {
-    const cookieStore = await cookies();
-    await fetch(`${apiBase()}/api/auth/sign-out`, {
-        method: "POST",
-        headers: {
-            cookie: cookieStore.toString(),
-            "content-type": "application/json",
-        },
-        body: "{}",
-        cache: "no-store",
-    }).catch(() => undefined);
-
-    for (const cookie of cookieStore.getAll()) {
-        if (cookie.name.includes("medialit")) {
-            cookieStore.delete(cookie.name);
-        }
-    }
-    redirect("/login");
 }
