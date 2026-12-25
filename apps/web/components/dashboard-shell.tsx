@@ -20,8 +20,8 @@ import {
     UserRound,
 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import NewApp from "@/components/new-app-button";
-import { logOut } from "@/components/nav-bar/action";
 import { formatAppStorage } from "@/lib/media-format";
 import {
     DropdownMenu,
@@ -58,6 +58,25 @@ type DashboardUser = {
 } | null;
 
 const docsUrl = "https://medialit.cloud/docs/quick-start";
+
+/** Called from the browser, not a server action: the API checks the request's
+ * origin, and only its own response can clear a cookie that is set on the
+ * parent domain (`AUTH_COOKIE_DOMAIN`). */
+async function signOut() {
+    const response = await fetch("/api/auth/sign-out", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+    }).catch(() => null);
+    if (!response?.ok) {
+        toast.error("Could not sign you out", {
+            description: "You are still signed in. Please try again.",
+        });
+        return;
+    }
+    // A full page load, so nothing of the account stays in the router's cache.
+    window.location.assign("/login");
+}
 
 export default function DashboardShell({
     children,
@@ -412,11 +431,6 @@ export default function DashboardShell({
                             <span>Help</span>
                         </a>
                         <div className="workspace-user-menu">
-                            <form
-                                id="account-signout-form"
-                                action={logOut}
-                                hidden
-                            />
                             <DropdownMenu
                                 open={accountOpen}
                                 onOpenChange={(open) => {
@@ -490,13 +504,7 @@ export default function DashboardShell({
                                     <DropdownMenuSeparator className="account-menu-separator" />
                                     <DropdownMenuItem
                                         className="account-menu-item"
-                                        onSelect={() =>
-                                            (
-                                                document.getElementById(
-                                                    "account-signout-form",
-                                                ) as HTMLFormElement | null
-                                            )?.requestSubmit()
-                                        }
+                                        onSelect={signOut}
                                     >
                                         <LogOut aria-hidden="true" />
                                         Sign out
