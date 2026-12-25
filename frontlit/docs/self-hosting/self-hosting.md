@@ -240,7 +240,11 @@ CLOUDFRONT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nYOUR_PRIVATE_KEY_CONTENTS\n
 CLOUDFRONT_KEY_PAIR_ID=YOUR_KEY_PAIR_ID
 ```
 
-**4. Clear replaced files from CloudFront**
+**4. Block scripts in uploaded files**
+
+Add a header to the files CloudFront serves. See [Block scripts in uploaded files](#block-scripts-in-uploaded-files).
+
+**5. Clear replaced files from CloudFront**
 
 When a file's content is [replaced](/docs/concepts#update-files-in-place), its URL stays the same. MediaLit serves files with `Cache-Control: max-age=300`, so caches pick up the new content within five minutes. Files stored by versions before 0.10 have no `Cache-Control`, so CloudFront keeps them for its default TTL. To clear a replaced file from CloudFront at once, set the distribution's ID:
 
@@ -293,6 +297,8 @@ CLOUD_ENDPOINT_PUBLIC=https://<your-account-id>.r2.cloudflarestorage.com # Same 
 CDN_ENDPOINT=https://<your-cdn-endpoint>.r2.dev # For accessing public bucket content
 DISABLE_TAGGING=true
 ```
+
+If you serve the public bucket from your own domain instead of `r2.dev`, also [block scripts in uploaded files](#block-scripts-in-uploaded-files).
 
 > In the Cloudflare setup, you cannot serve private bucket content through the CDN.
 
@@ -395,7 +401,57 @@ CLOUD_ENDPOINT_PUBLIC=https://<your_minio_api_endpoint> # Same URL as CLOUD_ENDP
 CDN_ENDPOINT=https://<your_minio_api_endpoint> # For accessing public bucket content
 ```
 
+Then [block scripts in uploaded files](#block-scripts-in-uploaded-files) in your reverse proxy.
+
 > In the Minio setup, you cannot serve private bucket content through the CDN.
+
+### Block scripts in uploaded files
+
+People can upload HTML and SVG files, which can contain scripts. If your files are served from the same parent domain as the dashboard, for example `cdn.example.com` next to `app.example.com`, a script in an uploaded file runs close to your signed-in users. MediaLit stores new HTML, SVG and other XML files so that they download instead of opening. Files uploaded before that still open as pages, so also send this header with every file:
+
+```
+Content-Security-Policy: script-src 'none'; form-action 'none'; base-uri 'none'
+```
+
+It stops scripts and forms in the files themselves. Pages that embed your images and videos are not affected.
+
+- **Docker Compose with the bundled RustFS:** the repository's `Caddyfile` already sends it. If you installed an earlier version, take the new `Caddyfile` and run `docker compose restart proxy`.
+- **CloudFront:** follow the steps below.
+- **Cloudflare R2 with a custom domain:** in the domain's **Rules**, create a **Response Header Transform Rule** that matches the hostname of your files and sets the header as a static value. The default `r2.dev` address is a separate domain and doesn't need it.
+- **MinIO, or any other reverse proxy:** add the header to every response from the hostname that serves your files.
+
+**CloudFront**
+
+These steps use a CloudFront Function, which every CloudFront plan includes.
+
+1. In the CloudFront console, open **Functions** and choose **Create function**. Name it, for example `medialit-file-csp`, and keep the `cloudfront-js-2.0` runtime.
+2. Replace the code with this, and choose **Save changes**:
+
+    ```js
+    function handler(event) {
+        var response = event.response;
+        response.headers["content-security-policy"] = {
+            value: "script-src 'none'; form-action 'none'; base-uri 'none'",
+        };
+        return response;
+    }
+    ```
+
+3. On the **Publish** tab, choose **Publish function**.
+4. Choose **Add association**. Select the distribution that serves `CDN_ENDPOINT`, the **Viewer response** event type, and the cache behavior.
+5. If the distribution has more than one cache behavior, for example one for the private bucket, repeat step 4 for each of them.
+
+You don't need to invalidate the cache: the function runs on cached files too.
+
+**Check it**
+
+Wait until the change is deployed, then request a public file:
+
+```sh
+curl -sI https://your-cdn-endpoint.example.com/path/to/a/public/file | grep -i content-security-policy
+```
+
+Use a file that exists. CloudFront Functions don't run on error responses, so a missing file or the bare hostname never shows the header.
 
 ### Check your storage
 
