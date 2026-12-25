@@ -46,6 +46,8 @@ Choose `access` when you upload. It defaults to `private`.
 
 Until a file is sealed, its URL is a signed URL even if it is public.
 
+HTML, SVG and other XML files download when someone opens their URL, instead of showing as a page. An SVG still works as the `src` of an `<img>`.
+
 ## Groups
 
 A group is a label for organising files inside an app, such as `avatars` or a customer ID. You can filter listings by group. A group written like a folder, such as `/photos/2026`, works as one: see [Unique paths](#unique-paths).

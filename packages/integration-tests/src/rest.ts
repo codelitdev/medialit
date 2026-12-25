@@ -471,6 +471,115 @@ export async function runIntegrationTests(
         );
     }
 
+    /** Files a browser would run as a page are stored as downloads, however
+     * they were uploaded; the bytes and the type stay as sent. */
+    async function checkActiveFiles(): Promise<void> {
+        const body = Buffer.from("<script>document.title = 'ran'</script>");
+        const headers = { "x-medialit-apikey": apiKey! };
+
+        async function formUpload(
+            type: string,
+            access: Access,
+        ): Promise<JsonObject> {
+            const form = new FormData();
+            form.set(
+                "file",
+                new Blob([Uint8Array.from(body)], { type }),
+                "page.html",
+            );
+            form.set("access", access);
+            form.set("group", group);
+            const response = await request(url("media/create"), {
+                method: "POST",
+                headers,
+                body: form,
+            });
+            return track(await response.json());
+        }
+
+        async function tusUpload(
+            type: string,
+            access: Access,
+        ): Promise<JsonObject> {
+            const metadata = {
+                fileName: "page.html",
+                mimeType: type,
+                access,
+                group,
+            };
+            const tusHeaders = { ...headers, "Tus-Resumable": "1.0.0" };
+            const created = await request(
+                url("media/create/resumable"),
+                {
+                    method: "POST",
+                    headers: {
+                        ...tusHeaders,
+                        "Upload-Length": String(body.length),
+                        "Upload-Metadata": Object.entries(metadata)
+                            .map(
+                                ([key, value]) =>
+                                    `${key} ${Buffer.from(value).toString("base64")}`,
+                            )
+                            .join(","),
+                    },
+                },
+                201,
+            );
+            const completed = await request(
+                new URL(
+                    text(created.headers.get("location"), "tus Location"),
+                    url("media/create/resumable"),
+                ),
+                {
+                    method: "PATCH",
+                    headers: {
+                        ...tusHeaders,
+                        "content-type": "application/offset+octet-stream",
+                        "Upload-Offset": "0",
+                    },
+                    body: Uint8Array.from(body),
+                },
+                204,
+            );
+            return track(
+                JSON.parse(
+                    text(completed.headers.get("media"), "tus media header"),
+                ),
+            );
+        }
+
+        async function checkFile(
+            media: JsonObject,
+            type: string,
+            disposition: string | null,
+        ): Promise<void> {
+            const file = await fetch(text(media.file, "file URL"), {
+                signal: AbortSignal.timeout(30_000),
+            });
+            assert.equal(file.status, 200, "File download failed");
+            assert.equal(file.headers.get("content-type"), type);
+            assert.equal(file.headers.get("content-disposition"), disposition);
+            assert.deepEqual(Buffer.from(await file.arrayBuffer()), body);
+        }
+
+        for (const send of [formUpload, tusUpload]) {
+            for (const access of ["public", "private"] as const) {
+                for (const [type, disposition] of [
+                    ["text/html", "attachment"],
+                    ["text/plain", null],
+                ] as const) {
+                    const draft = await send(type, access);
+                    await checkFile(draft, type, disposition);
+                    const id = text(draft.mediaId, "mediaId");
+                    const sealed = await sealRunMedia(draft);
+                    await checkFile(sealed, type, disposition);
+                    await deleteRunMedia(id);
+                }
+            }
+        }
+        log("PASS active files: an uploaded page is a download, text is not");
+    }
+
     /** Unique paths (issue #306): with uniquePath, group is a folder and
      * group + file name is unique per app among sealed media, ignoring
      * case. The folder filter lists a folder and the ones below it. */
@@ -1734,6 +1843,7 @@ export async function runIntegrationTests(
         await checkReplace();
         await checkConditional();
         await checkTrash();
+        await checkActiveFiles();
 
         await checkWebhooks(webhookClient(), group, log);
     } catch (error) {

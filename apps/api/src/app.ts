@@ -35,6 +35,10 @@ import { createOAuthAppPages } from "./auth/oauth-app-pages";
 import { oauthAppSelectionAdapter } from "./auth/oauth-app-selection";
 import { createDashboardRouter } from "./dashboard/routes";
 import { billingWebhookRouter, createBillingRouter } from "./billing/routes";
+import {
+    extraTrustedOrigins,
+    requireTrustedOrigin,
+} from "./auth/trusted-origin";
 
 type ReadinessReport = Awaited<ReturnType<typeof apiReadiness>>;
 
@@ -228,6 +232,15 @@ export function createApp(input: {
     app.use("/media", playbackRoutes);
     app.use("/media", mediaRoutes);
 
+    // Every route that signs in with the session cookie, billing included.
+    app.use(
+        ["/api/account", "/api/apps"],
+        requireTrustedOrigin([
+            webOrigin,
+            auth.publicApiUrl,
+            ...extraTrustedOrigins(),
+        ]),
+    );
     app.use(createDashboardRouter(auth));
     app.use(createBillingRouter(auth));
     // Platform convention for provider webhooks: POST /webhooks/billing/<provider>.
