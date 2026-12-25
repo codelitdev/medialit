@@ -40,6 +40,7 @@ import {
 } from "../media/replace";
 import { createTusUpload } from "./queries";
 import mediaService from "../media/service";
+import { setContentDisposition } from "./content-disposition";
 import { toHeaderJson } from "./utils";
 
 /**
@@ -62,6 +63,8 @@ export const store = new S3Store({
         bucket: cloudBucket,
     },
 });
+
+setContentDisposition(store);
 
 // Hashes each upload's bytes as they arrive, while they all reach this
 // process in order. A hash idle longer than an upload may live is dropped.

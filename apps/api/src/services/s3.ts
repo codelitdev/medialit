@@ -35,6 +35,7 @@ import {
     UPLOAD_PART_SIZE_BYTES,
 } from "../config/constants";
 import { getSignedUrl as getCfSignedUrl } from "@aws-sdk/cloudfront-signer";
+import { contentDisposition } from "./content-disposition";
 
 export interface UploadParams {
     Key: string;
@@ -146,6 +147,7 @@ export const putObject = async (
         Bucket: bucket,
         ...restParams,
         CacheControl: restParams.CacheControl || MEDIA_CACHE_CONTROL,
+        ContentDisposition: contentDisposition(restParams.ContentType),
     });
     const response = await getS3Client(bucket).send(command, options);
     return response;
@@ -175,6 +177,7 @@ export const streamToObject = (params: {
             Body: params.Body,
             ContentType: params.ContentType,
             CacheControl: params.CacheControl || MEDIA_CACHE_CONTROL,
+            ContentDisposition: contentDisposition(params.ContentType),
         },
         partSize: UPLOAD_PART_SIZE_BYTES,
         queueSize: UPLOAD_PART_CONCURRENCY,
@@ -408,6 +411,7 @@ export const copyObject = async (params: CopyParams) => {
         ...(params.CacheControl
             ? {
                   CacheControl: params.CacheControl,
+                  ContentDisposition: contentDisposition(params.ContentType),
                   MetadataDirective: "REPLACE",
               }
             : {}),

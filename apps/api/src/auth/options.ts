@@ -19,6 +19,7 @@ import {
     createOAuthAppSelectionHooks,
     oauthAppSelectionAdapter,
 } from "./oauth-app-selection";
+import { extraTrustedOrigins } from "./trusted-origin";
 
 export const AUTH_BASE_PATH = "/api/auth";
 export const AUTH_COOKIE_PREFIX = "medialit";
@@ -89,10 +90,6 @@ export function medialitAuthOptions(input: {
     // The return type stops `betterAuth()` from inferring a unique plugin
     // type. That inference exhausts the typechecker heap.
     const urls = authUrls(input.publicApiUrl, input.webOrigin);
-    const extraOrigins = (process.env.AUTH_TRUSTED_ORIGINS ?? "")
-        .split(",")
-        .map((origin) => origin.trim())
-        .filter(Boolean);
     // The sign-in page lives on the API host, but the dashboard reads the
     // session cookie on its own host. Set this to the shared parent domain
     // (for example `medialit.cloud`) when the two are different subdomains.
@@ -103,7 +100,11 @@ export function medialitAuthOptions(input: {
         baseURL: urls.publicApiUrl,
         basePath: AUTH_BASE_PATH,
         secret: input.secret,
-        trustedOrigins: [urls.webOrigin, urls.publicApiUrl, ...extraOrigins],
+        trustedOrigins: [
+            urls.webOrigin,
+            urls.publicApiUrl,
+            ...extraTrustedOrigins(),
+        ],
         // With AUTH_COOKIE_DOMAIN set (QA and prod), the session cookie stays
         // `__Secure-medialit.session_token`, shared with the dashboard. On a
         // single https host it becomes `__Host-medialit.session_token`.

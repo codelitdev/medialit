@@ -15,6 +15,10 @@ http://{$WEB_SITE_ADDRESS} {
     encode gzip
 }
 
+# Files come from users: an uploaded page must not run scripts or send forms
+# here, next to the dashboard and the API.
 http://{$S3_SITE_ADDRESS} {
+    header Content-Security-Policy "script-src 'none'; form-action 'none'; base-uri 'none'"
+
     reverse_proxy storage:9000
 }
