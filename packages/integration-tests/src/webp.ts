@@ -145,8 +145,11 @@ export async function runWebpIntegrationTests(
     }
 
     async function tusUpload(access: "public" | "private") {
+        // The finished upload is described in a response header, which takes only
+        // Latin-1 as it is: such a name used to fail the upload.
+        const fileName = "Priya’s café – 猫🐈.png";
         const metadata = {
-            fileName: "webp-tus.png",
+            fileName,
             mimeType: "image/png",
             access,
             group,
@@ -191,6 +194,7 @@ export async function runWebpIntegrationTests(
         );
         const media = object(JSON.parse(String(done.headers.get("media"))));
         created.push(String(media.mediaId));
+        assert.equal(media.originalFileName, fileName);
         return media;
     }
 
