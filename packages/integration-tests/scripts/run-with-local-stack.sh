@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boots Postgres, RustFS and Mailpit from docker-compose.local.yml, starts the
 # API and the worker against a fresh database, runs the job queue tests
-# against that Postgres, and runs the REST, MCP and CLI integration tests
+# against that Postgres (from the source only), and runs the REST, MCP and CLI integration tests
 # against the API. CI uses this as the pull request gate; run it locally with
 #
 #   bun run test:integration:stack
@@ -127,9 +127,12 @@ run_api() {
 echo "--- Migrating the database"
 (run_api src/db/migrate.ts)
 
-echo "--- Running the job queue tests against this Postgres"
-# They create and drop databases of their own on the same server.
-(cd apps/api && JOBS_TEST_DATABASE_URL="$DATABASE_URL" bun run test:pg)
+# They run from the source either way, so checking an image doesn't repeat them.
+if [[ -z "$image" ]]; then
+    echo "--- Running the job queue tests against this Postgres"
+    # They create and drop databases of their own on the same server.
+    (cd apps/api && JOBS_TEST_DATABASE_URL="$DATABASE_URL" bun run test:pg)
+fi
 
 # wait_ready <name> <pid> <port>
 wait_ready() {
