@@ -1,11 +1,7 @@
 import assert from "node:assert/strict";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { before, describe, test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import { getDb, setDb, type AppDb } from "./client.js";
 import * as schema from "./schema/index.js";
 import { createMediaRecord, deleteMediaRecord } from "./repository.js";
@@ -21,16 +17,11 @@ import {
     InvalidCursorError,
     getMediaChanges,
 } from "../media/changes.js";
+import { createTestPGlite } from "./test-db.js";
 
 before(async () => {
-    const client = new PGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../drizzle",
-        ),
-    });
     setDb(db as unknown as AppDb);
 });
 

@@ -1,9 +1,6 @@
 import test, { afterEach, before, describe, mock } from "node:test";
 import assert from "node:assert";
-import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import { setDb, type AppDb } from "../../src/db/client";
 import * as schema from "../../src/db/schema/index";
 import { createAccount, createApp, listApps } from "../../src/db";
@@ -11,6 +8,7 @@ import mediaQueries from "../../src/media/queries";
 import { maxStorageAllowedSubscribed } from "../../src/config/constants";
 import { billingStateSource } from "../../src/billing/entitlements";
 import { callTool } from "./call-tool";
+import { createTestPGlite } from "../../src/db/test-db.js";
 
 function mockPaidPlan() {
     mock.method(billingStateSource, "read").mock.mockImplementation(
@@ -34,10 +32,7 @@ let user: any;
 let app: { id: string; appId: string; name: string };
 
 before(async () => {
-    const db = drizzle(new PGlite(), { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(__dirname, "../../drizzle"),
-    });
+    const db = drizzle(await createTestPGlite(), { schema });
     setDb(db as unknown as AppDb);
     user = await createAccount({ email: "hi@example.com" });
     [app] = await listApps(user._id);
