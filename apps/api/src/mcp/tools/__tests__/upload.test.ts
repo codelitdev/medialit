@@ -1,14 +1,12 @@
 import { before, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import { setDb, type AppDb } from "../../../db/client.js";
 import * as schema from "../../../db/schema/index.js";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createTestPGlite } from "../../../db/test-db.js";
 
 process.env.MEDIALIT_DEPLOYMENT_MODE = "oss";
 
@@ -19,13 +17,7 @@ before(async () => {
     ({ handleUploadMediaTool } = await import("../upload.js"));
     ({ default: mediaService } = await import("../../../media/service.js"));
     // The size/storage check reads totals from the database.
-    const db = drizzle(new PGlite(), { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../../../drizzle",
-        ),
-    });
+    const db = drizzle(await createTestPGlite(), { schema });
     setDb(db as unknown as AppDb);
 });
 

@@ -2,13 +2,10 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import type { AppDb } from "../db/client.js";
 import { loginCaptchaConfig } from "../auth/options.js";
+import { createTestPGlite } from "../db/test-db.js";
 
 /*
  * With Turnstile keys set, the hosted login page renders the widget and the
@@ -16,7 +13,6 @@ import { loginCaptchaConfig } from "../auth/options.js";
  */
 let server: Server;
 let origin: string;
-let client: PGlite;
 const siteKey = "1x00000000000000000000AA";
 
 before(async () => {
@@ -25,14 +21,8 @@ before(async () => {
 
     const schema = await import("../db/schema/index.js");
     const { setDb } = await import("../db/client.js");
-    client = new PGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../drizzle",
-        ),
-    });
     setDb(db as unknown as AppDb);
 
     const { createMedialitAuth } = await import("../auth/better-auth.js");
@@ -68,7 +58,6 @@ after(async () => {
     delete process.env.TURNSTILE_SITE_KEY;
     delete process.env.TURNSTILE_SECRET_KEY;
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await client.close();
 });
 
 test("the login page renders the Turnstile widget", async () => {
