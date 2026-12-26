@@ -2,7 +2,6 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import {
     Client,
@@ -28,7 +27,6 @@ process.env.CLOUD_ENDPOINT ??= "http://127.0.0.1:9";
 
 let server: Server;
 let origin: string;
-let client: PGlite;
 let apiKey: string;
 let appPublicId: string;
 let userId: string;
@@ -39,7 +37,7 @@ const clients: Client[] = [];
 before(async () => {
     const schema = await import("../../db/schema/index.js");
     const { setDb } = await import("../../db/client.js");
-    client = await createTestPGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
     setDb(db as unknown as AppDb);
     pglite = db as unknown as AppDb;
@@ -90,7 +88,6 @@ after(async () => {
     await Promise.allSettled(clients.map((mcp) => mcp.close()));
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await client.close();
 });
 
 async function connect(headers: Record<string, string>) {

@@ -9,6 +9,7 @@ import {
     writeFile,
 } from "node:fs/promises";
 import path from "node:path";
+import { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -22,9 +23,20 @@ const migrationsFolder = path.join(packageFolder, "drizzle");
 const lockfile = path.join(packageFolder, "../../bun.lock");
 const cacheFolder = path.join(packageFolder, "node_modules/.cache/test-db");
 
+const clients: PGlite[] = [];
+
+// Closes the file's databases after its tests: an open one keeps the process
+// running for seconds after they finish. Registered here, not in
+// `createTestPGlite`, because from inside a `before` hook it would run too early.
+after(async () => {
+    for (const client of clients) if (!client.closed) await client.close();
+});
+
 /** An in-memory Postgres (PGlite) with every migration applied. */
 export async function createTestPGlite(): Promise<PGlite> {
-    return new PGlite({ loadDataDir: await migratedDataDir() });
+    const client = new PGlite({ loadDataDir: await migratedDataDir() });
+    clients.push(client);
+    return client;
 }
 
 /**

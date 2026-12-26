@@ -2,7 +2,6 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { AppDb } from "../db/client.js";
 import {
@@ -19,14 +18,13 @@ import { createTestPGlite } from "../db/test-db.js";
 let server: Server;
 let origin: string;
 let adapter: McpDiscoveryAdapter;
-let client: PGlite;
 
 before(async () => {
     // Better Auth's OAuth provider seeds its resources on first use, so the
     // real app needs a migrated database even for anonymous discovery.
     const schema = await import("../db/schema/index.js");
     const { setDb } = await import("../db/client.js");
-    client = await createTestPGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
     setDb(db as unknown as AppDb);
 
@@ -81,7 +79,6 @@ after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     const { closeDb } = await import("../db/client.js");
     await closeDb();
-    await client.close();
 });
 
 test("platform conformance: MCP OAuth discovery", async () => {

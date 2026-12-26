@@ -2,7 +2,6 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { AppDb } from "../db/client.js";
 import { loginCaptchaConfig } from "../auth/options.js";
@@ -14,7 +13,6 @@ import { createTestPGlite } from "../db/test-db.js";
  */
 let server: Server;
 let origin: string;
-let client: PGlite;
 const siteKey = "1x00000000000000000000AA";
 
 before(async () => {
@@ -23,7 +21,7 @@ before(async () => {
 
     const schema = await import("../db/schema/index.js");
     const { setDb } = await import("../db/client.js");
-    client = await createTestPGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
     setDb(db as unknown as AppDb);
 
@@ -60,7 +58,6 @@ after(async () => {
     delete process.env.TURNSTILE_SITE_KEY;
     delete process.env.TURNSTILE_SECRET_KEY;
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await client.close();
 });
 
 test("the login page renders the Turnstile widget", async () => {
