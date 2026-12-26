@@ -1,5 +1,13 @@
 # @medialit/integration-tests
 
+## 0.4.1
+
+### Patch Changes
+
+- 0a1ef99: Wait for the video poster to be published before checking its URL
+
+    The video suite failed on servers with a distant bucket, where publishing takes about a second after processing settles.
+
 ## 0.4.0
 
 ### Minor Changes
