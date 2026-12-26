@@ -1,5 +1,40 @@
 # @medialit/api
 
+## 0.12.0
+
+### Minor Changes
+
+- 2c9d8b8: Opening the URL of an HTML, SVG or other XML file now downloads it instead of showing it as a page. An SVG still works as the `src` of an `<img>`. Files uploaded before this version keep the old behavior until they are replaced.
+
+    The dashboard API now accepts changes only from the dashboard's own origin (`WEB_ORIGIN`), the API's, and those in `AUTH_TRUSTED_ORIGINS`.
+
+    Self-hosting with Docker Compose: take the new `Caddyfile` too. It stops scripts and forms in the files it serves, including older ones. With CloudFront or another proxy, add the header yourself: see [Block scripts in uploaded files](https://medialit.cloud/docs/self-hosting#block-scripts-in-uploaded-files).
+
+### Patch Changes
+
+- def5cac: Read video and audio metadata at seal when the storage bucket is far away
+
+    Sealing allowed 2 seconds to read a file's metadata, which a bucket on another continent could not meet, so `metadata` was null in the seal response. It now allows 6 seconds. Seals with a nearby bucket are not slower.
+
+- 6798d5a: Harden uploads against process-stopping crashes and a Windows sync path escape
+
+    - The upload auth middleware now routes rejected signature/API-key promises and
+      async storage-check errors to Express, and rejects a malformed signature
+      (e.g. one with a NUL byte) before it reaches the database, so an
+      unauthenticated `POST /media/create?signature=%00` can no longer stop the API.
+    - The multipart file stream and the tus hashing transform get their own error
+      listeners, so a form without its closing boundary or a failed resumable write
+      no longer surfaces as an uncaught exception.
+    - `@medialit/sync-core` rejects a backslash in a remote file name and verifies a
+      resolved path stays under the sync root, closing a Windows arbitrary-file-write
+      via a `..\` file name.
+
+- 71a1ceb: Use much less memory when making a video's poster: frames are now shrunk before ffmpeg compares them, not after
+- 13655e1: Signing out of the dashboard now ends the session. Before, you stayed signed in when the dashboard and the API were on different subdomains.
+- fbc5c6b: Make the Docker images much smaller
+
+    The API image is about 75% smaller, and the web and transcription images about 60%. The images no longer include a package manager or the usual command line tools, only a basic shell. Commands such as `bun apps/api/scripts/jobs.ts` work as before.
+
 ## 0.11.0
 
 ### Minor Changes

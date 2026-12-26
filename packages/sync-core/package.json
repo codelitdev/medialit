@@ -1,6 +1,6 @@
 {
     "name": "@medialit/sync-core",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "private": true,
     "description": "Two-way sync of a local folder with a MediaLit app, shared by the desktop clients and the CLI",
     "type": "module",
