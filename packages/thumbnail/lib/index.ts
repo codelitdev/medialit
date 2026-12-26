@@ -34,6 +34,10 @@ export const DEFAULT_IMAGE_FILTER =
 
 /** Video thumbnails: the first frame, 720 pixels tall. */
 export const DEFAULT_VIDEO_FILTER = "scale=-2:720";
+/** Shrinks a video's frames to poster size before `thumbnail` compares them: it
+ * keeps `POSTER_FRAMES` decoded frames in memory, over 600 MB at 4K. Smaller
+ * videos are left as they are. */
+const POSTER_PRESCALE = "scale=-2:'min(720,ih)'";
 
 function checkPaths(source: string, destination: string): void {
     if (!source || !destination) {
@@ -160,7 +164,7 @@ async function forVideoPoster(
             "-t",
             String(POSTER_WINDOW_SECONDS),
             "-filter:v",
-            `signalstats,metadata=mode=select:key=lavfi.signalstats.YAVG:value=${POSTER_MIN_LUMA}:function=greater,thumbnail=${POSTER_FRAMES},${scale}`,
+            `${POSTER_PRESCALE},signalstats,metadata=mode=select:key=lavfi.signalstats.YAVG:value=${POSTER_MIN_LUMA}:function=greater,thumbnail=${POSTER_FRAMES},${scale}`,
             "-frames:v",
             "1",
             ...STILL_WEBP,
