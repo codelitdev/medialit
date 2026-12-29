@@ -35,6 +35,7 @@
     "*.{ts,tsx,js,css,md}": "prettier --write"
   },
   "overrides": {
+    "sucrase@>=3.0.0 <3.35.1": "3.35.1",
     "@better-auth/core": "1.7.22",
     "@better-auth/utils": "0.5.1",
     "@better-fetch/fetch": "1.3.3",
