@@ -1,12 +1,8 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
 import type { Server } from "node:http";
 import { after, afterEach, before, describe, mock, test } from "node:test";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import express, {
     type NextFunction,
     type Request,
@@ -34,6 +30,7 @@ import type { MedialitAuth } from "../auth/better-auth";
 import mediaService from "../media/service";
 import { mediaKind } from "../media/kind";
 import { createDashboardRouter } from "./routes";
+import { createTestPGlite } from "../db/test-db.js";
 
 const PUBLIC_API_URL = "https://api.example.test";
 
@@ -118,14 +115,8 @@ async function json(
 }
 
 before(async () => {
-    const client = new PGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../drizzle",
-        ),
-    });
     setDb(db as unknown as AppDb);
 
     owner = await createAccount({ email: "owner@example.com" });

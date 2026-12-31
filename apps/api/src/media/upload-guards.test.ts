@@ -4,13 +4,11 @@ import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { after, afterEach, before, describe, mock, test } from "node:test";
-import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import express from "express";
+import { createTestPGlite } from "../db/test-db.js";
 
 // Uploads land here; read before the modules that capture it load.
 const uploadDir = mkdtempSync(path.join(tmpdir(), "medialit-upload-guards-"));
@@ -32,14 +30,8 @@ before(async () => {
     const guards = await import("./upload-guards");
     mediaQueries = (await import("./queries")).default;
 
-    const client = new PGlite();
+    const client = await createTestPGlite();
     db = drizzle(client, { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../drizzle",
-        ),
-    });
     setDb(db);
 
     const owner = await createAccount({ email: "uploader@example.com" });

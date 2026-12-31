@@ -1,10 +1,7 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
+import { createTestPGlite } from "../../src/db/test-db.js";
 
 process.env.MEDIALIT_DEPLOYMENT_MODE = "oss";
 
@@ -14,13 +11,7 @@ let userId: string;
 before(async () => {
     const schema = await import("../../src/db/schema/index.js");
     const { setDb, createAccount, listApps } = await import("@/db");
-    const db = drizzle(new PGlite(), { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../drizzle",
-        ),
-    });
+    const db = drizzle(await createTestPGlite(), { schema });
     setDb(db as any);
     const owner = await createAccount({ email: "tus@example.com" });
     userId = owner.id;

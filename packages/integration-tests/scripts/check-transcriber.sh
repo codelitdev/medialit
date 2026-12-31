@@ -5,6 +5,9 @@
 # transcriber; this is the check that the image and the script work.
 #
 #   bash packages/integration-tests/scripts/check-transcriber.sh
+#
+# With MEDIALIT_API_IMAGE=<image>, uses that API image instead of building one,
+# which compiles ffmpeg. CI passes one built from its cache.
 set -euo pipefail
 
 root="$(git rev-parse --show-toplevel)"
@@ -12,7 +15,7 @@ cd "$root"
 work="$(mktemp -d)"
 # The container writes the model as its own user; leftovers don't matter.
 trap 'rm -rf "$work" 2>/dev/null || true' EXIT
-api_image="medialit-api:transcriber-check"
+api_image="${MEDIALIT_API_IMAGE:-medialit-api:transcriber-check}"
 image="medialit-transcribe:transcriber-check"
 
 model_env=(
@@ -22,7 +25,9 @@ model_env=(
 )
 
 echo "--- Building the API image and the transcription image"
-docker build -q -f apps/api/Dockerfile -t "$api_image" . >/dev/null
+if [[ -z "${MEDIALIT_API_IMAGE:-}" ]]; then
+    docker build -q -f apps/api/Dockerfile -t "$api_image" . >/dev/null
+fi
 docker build -q -f apps/transcribe/Dockerfile \
     --build-arg API_IMAGE="$api_image" \
     -t "$image" . >/dev/null

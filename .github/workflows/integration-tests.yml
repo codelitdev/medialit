@@ -89,7 +89,7 @@ jobs:
           cache-from: type=gha,scope=api-check
           cache-to: type=gha,mode=max,scope=api-check
 
-      # The Postgres tests run from the source and need them here too.
+      # The video suite makes its test files with ffmpeg.
       - name: Install ffmpeg and webp
         run: |
           sudo apt-get update

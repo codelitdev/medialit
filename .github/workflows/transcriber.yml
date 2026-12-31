@@ -42,5 +42,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Not the default builder: the transcription image starts from the API
+      # image, and only Docker's own builder sees images loaded into it.
+      - uses: docker/setup-buildx-action@v3
+        id: buildx
+        with:
+          use: false
+
+      # Compiling ffmpeg takes minutes. The integration tests keep its layers
+      # in this cache.
+      - name: Build the API image
+        uses: docker/build-push-action@v6
+        with:
+          builder: ${{ steps.buildx.outputs.name }}
+          context: .
+          file: ./apps/api/Dockerfile
+          load: true
+          tags: medialit-api:transcriber-check
+          cache-from: type=gha,scope=api-check
+
       - name: Build the transcription image and transcribe synthesized speech
         run: bash packages/integration-tests/scripts/check-transcriber.sh
+        env:
+          MEDIALIT_API_IMAGE: medialit-api:transcriber-check

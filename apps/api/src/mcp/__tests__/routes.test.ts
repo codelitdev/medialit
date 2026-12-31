@@ -2,16 +2,13 @@ import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
 import type { AppDb } from "../../db/client.js";
+import { createTestPGlite } from "../../db/test-db.js";
 
 /*
  * The MCP endpoint end to end: the real app, a real API key, and the
@@ -30,7 +27,6 @@ process.env.CLOUD_ENDPOINT ??= "http://127.0.0.1:9";
 
 let server: Server;
 let origin: string;
-let client: PGlite;
 let apiKey: string;
 let appPublicId: string;
 let userId: string;
@@ -41,14 +37,8 @@ const clients: Client[] = [];
 before(async () => {
     const schema = await import("../../db/schema/index.js");
     const { setDb } = await import("../../db/client.js");
-    client = new PGlite();
+    const client = await createTestPGlite();
     const db = drizzle(client, { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../../drizzle",
-        ),
-    });
     setDb(db as unknown as AppDb);
     pglite = db as unknown as AppDb;
 
@@ -98,7 +88,6 @@ after(async () => {
     await Promise.allSettled(clients.map((mcp) => mcp.close()));
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    await client.close();
 });
 
 async function connect(headers: Record<string, string>) {

@@ -1,10 +1,6 @@
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { migrate } from "drizzle-orm/pglite/migrator";
 import { setDb, type AppDb } from "../../db/client.js";
 import * as schema from "../../db/schema/index.js";
 import {
@@ -16,18 +12,13 @@ import { billingStateSource } from "../../billing/entitlements.js";
 import { maxStorageAllowedNotSubscribed } from "../../config/constants.js";
 import { validateUploadConstraints } from "../storage-middleware.js";
 import mediaService from "../service.js";
+import { createTestPGlite } from "../../db/test-db.js";
 
 // Quota is enforced in cloud mode only.
 process.env.MEDIALIT_DEPLOYMENT_MODE = "cloud";
 
 before(async () => {
-    const db = drizzle(new PGlite(), { schema });
-    await migrate(db, {
-        migrationsFolder: path.resolve(
-            path.dirname(fileURLToPath(import.meta.url)),
-            "../../../drizzle",
-        ),
-    });
+    const db = drizzle(await createTestPGlite(), { schema });
     setDb(db as unknown as AppDb);
     // No paid plan: the account gets the free storage limit.
     billingStateSource.read = async () => null;
