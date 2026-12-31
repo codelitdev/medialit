@@ -98,7 +98,7 @@
     "semver@>=7.0.0 <7.8.6": "7.8.6",
     "semver@>=6.0.0 <6.3.2": "6.3.2"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "workspaces": [
     "apps/*",
     "packages/*",

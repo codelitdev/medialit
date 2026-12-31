@@ -18,7 +18,7 @@
     "url": "https://github.com/codelitdev/medialit/issues"
   },
   "scripts": {
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "bun check -p tsconfig.json",
     "swagger:generate": "bun src/swagger-generator.ts",
     "dev": "bun --watch --env-file=.env src/index.ts",
     "start": "bun src/index.ts",

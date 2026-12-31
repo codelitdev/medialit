@@ -23,7 +23,7 @@
     },
     "apps/api": {
       "name": "@medialit/api",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "dependencies": {
         "@aws-sdk/client-cloudfront": "3.1146.0",
         "@aws-sdk/client-s3": "^3.1146.0",
@@ -80,7 +80,7 @@
     },
     "apps/desktop": {
       "name": "@medialit/desktop",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "dependencies": {
         "@fontsource-variable/hanken-grotesk": "^5.3.1",
         "@fontsource/spline-sans-mono": "^5.3.1",
@@ -94,7 +94,7 @@
       "devDependencies": {
         "@codelitdev/design-system": "0.17.0",
         "@tauri-apps/cli": "^2.0.0",
-        "@types/bun": "^1.2.0",
+        "@types/bun": "1.5.0",
         "sharp": "0.35.5",
         "typescript": "^5.0.0",
       },
@@ -138,7 +138,7 @@
       },
       "devDependencies": {
         "@codelitdev/design-system": "0.17.0",
-        "@types/bun": "^1.2.0",
+        "@types/bun": "1.5.0",
         "@types/react": "~19.3.0",
         "sharp": "0.35.5",
         "typescript": "~6.0.3",
@@ -146,7 +146,7 @@
     },
     "apps/web": {
       "name": "@medialit/web",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@codelitdev/design-system": "0.17.0",
         "@codelitdev/observability": "0.17.0",
@@ -195,17 +195,17 @@
     },
     "examples/express": {
       "name": "@example/express",
-      "version": "0.1.6",
+      "version": "0.1.8",
       "dependencies": {
         "cors": "^2.8.5",
         "express": "^4.21.2",
-        "medialit": "^0.8.0",
+        "medialit": "^0.10.0",
         "multer": "^1.4.5-lts.2",
       },
     },
     "examples/next-app-router": {
       "name": "@example/next-app-router",
-      "version": "0.1.13",
+      "version": "0.1.15",
       "dependencies": {
         "@medialit/react": "workspace:^",
         "lucide-react": "^0.487.0",
@@ -237,7 +237,7 @@
     },
     "packages/cli": {
       "name": "@medialit/cli",
-      "version": "0.7.2",
+      "version": "0.7.4",
       "bin": {
         "medialit": "dist/index.mjs",
       },
@@ -267,7 +267,7 @@
     },
     "packages/integration-tests": {
       "name": "@medialit/integration-tests",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "bin": {
         "medialit-integration-tests": "dist/bin.mjs",
       },
@@ -279,7 +279,7 @@
     },
     "packages/medialit": {
       "name": "medialit",
-      "version": "0.8.0",
+      "version": "0.10.0",
       "dependencies": {
         "mime-types": "^3.0.2",
       },
@@ -332,12 +332,12 @@
     },
     "packages/sync-core": {
       "name": "@medialit/sync-core",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "dependencies": {
         "@medialit/uploader": "workspace:*",
       },
       "devDependencies": {
-        "@types/bun": "^1.2.0",
+        "@types/bun": "1.5.0",
         "typescript": "^5.0.0",
       },
     },
@@ -1465,7 +1465,7 @@
 
     "@types/body-parser": ["@types/body-parser@1.19.5", "", { "dependencies": { "@types/connect": "3.4.38", "@types/node": "20.10.6" } }, "sha512-fB3Zu92ucau0iQ0JMCFQE7b/dv8Ot07NI3KaZIkIUNXq82k4eBAqUaneXfleGY9JWskeS9y+u0nXMyspcuQrCg=="],
 
-    "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
+    "@types/bun": ["@types/bun@1.5.0", "", { "dependencies": { "bun-types": "1.5.0" } }, "sha512-0M9ZFP/obsQnRCvch2JAtu4i4NOCs3Joij6C/vIeAnAql2Af90NZbgrFIOY/5KCZPQ0ModYyEfF6iCD95zsawQ=="],
 
     "@types/busboy": ["@types/busboy@1.5.5", "", { "dependencies": { "@types/node": "*" } }, "sha512-IwqrfVFxWa23c4WeE7uZswssCqGfvnl5Q7b1pdshbT3HaQDa3UIbJx5BAxtcj9nZYX9tVDArM9TUv9SpvORbpQ=="],
 
@@ -1727,7 +1727,7 @@
 
     "buffer-from": ["buffer-from@1.1.2", "", {}, "sha512-E+XQCRwSbaaiChtv6k6Dwgc+bx+Bs6vuKJHHl5kox/BaKbhiXzqQOwK4cO22yElGp2OCmjwVhT3HmxgyPGnJfQ=="],
 
-    "bun-types": ["bun-types@1.4.5", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-ECHn+9dhL3wv0G6u0+7dQvrnaimXiRDxxerYBmhTaLyJEEuvTPWk2Fye3XIf5Y++JIIiHKfQw4Z7V5D8KuiXbg=="],
+    "bun-types": ["bun-types@1.5.0", "", { "dependencies": { "@types/node": "*", "undici-types": "*" } }, "sha512-HRxf3tNMrtEtkN0nxmBQYyMGxXufB67mFDxuDqxjvBsPsl7w1sdegPZbB7m8I57YhK+wMCNQt3yaKI4NFATr6w=="],
 
     "bundle-require": ["bundle-require@5.1.0", "", { "dependencies": { "load-tsconfig": "0.2.5" }, "peerDependencies": { "esbuild": ">=0.18" } }, "sha512-3WrrOuZiyaaZPWiEt4G3+IffISVC9HYlWueJEBWED4ZH4aIAC2PnkdnuRrR94M+w6yGWn4AglWtJtBI8YqvgoA=="],
 

@@ -70,14 +70,14 @@ RUN cd /src/libwebp-*/ \
         -lwebpdemux -lwebp -lsharpyuv -lpng -ljpeg -lm
 
 # Bun itself, for the target platform. Nothing runs in this stage.
-FROM oven/bun:1.4.4 AS bun
+FROM oven/bun:1.5.0 AS bun
 
 FROM media AS rootfs
 COPY --from=bun /usr/local/bin/bun /bun
 COPY apps/api/docker/collect-rootfs.sh /collect-rootfs.sh
 RUN sh /collect-rootfs.sh "$TARGETARCH" /rootfs
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS app
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS app
 WORKDIR /app
 
 COPY package.json bun.lock ./

@@ -4,7 +4,7 @@
         "name": "medialit",
         "slug": "medialit"
     },
-    "cliVersion": "0.8.2",
+    "cliVersion": "0.24.0",
     "capabilities": [
         "auth",
         "mcp",
@@ -12,7 +12,7 @@
         "billing"
     ],
     "managedFiles": {
-        ".github/workflows/platform-conformance.yml": "e6871c8837a6d489daa805350bdf380d96cd2c2addae79e3588362230dd4bc49"
+        ".github/workflows/platform-conformance.yml": "37469a371af16c5cd76aa220a17a9a6e37c926f760eb3eff3c043512af976de1"
     },
     "productOwnedGlobs": [
         "apps/**",

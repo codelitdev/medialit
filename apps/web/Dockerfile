@@ -1,7 +1,7 @@
 # Install and build run on the build machine's own platform ($BUILDPLATFORM):
 # the output is JavaScript, the same for every target, and emulating arm64 on
 # an x86 builder (or the reverse) is several times slower.
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4 AS deps
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0 AS deps
 WORKDIR /app
 
 COPY package.json bun.lock ./

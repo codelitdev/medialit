@@ -13,14 +13,14 @@
     "scripts": {
         "test": "bun --filter @medialit/uploader build && bun test ./__tests__",
         "test:integration": "bun --filter @medialit/uploader build && bun test ./__integration__ --timeout 120000",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "bun check"
     },
     "dependencies": {
         "@medialit/uploader": "workspace:*"
     },
     "devDependencies": {
-        "@types/bun": "^1.2.0",
+        "@types/bun": "1.5.0",
         "typescript": "^5.0.0"
     },
-    "packageManager": "bun@1.4.4"
+    "packageManager": "bun@1.5.0"
 }

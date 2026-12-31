@@ -13,7 +13,7 @@
         "icons": "bun scripts/make-icons.ts",
         "theme": "bun scripts/make-theme.ts",
         "test": "bun test ./__tests__",
-        "typecheck": "bun --filter @medialit/uploader build && tsc --noEmit"
+        "typecheck": "bun --filter @medialit/uploader build && bun check"
     },
     "dependencies": {
         "@expo-google-fonts/hanken-grotesk": "^0.4.3",
@@ -51,10 +51,10 @@
     },
     "devDependencies": {
         "@codelitdev/design-system": "0.17.0",
-        "@types/bun": "^1.2.0",
+        "@types/bun": "1.5.0",
         "@types/react": "~19.3.0",
         "sharp": "0.35.5",
         "typescript": "~6.0.3"
     },
-    "packageManager": "bun@1.4.4"
+    "packageManager": "bun@1.5.0"
 }

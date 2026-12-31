@@ -12,12 +12,12 @@
   },
   "scripts": {
     "test": "node --import tsx --test '__tests__/**/*.test.ts'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "bun check"
   },
   "devDependencies": {
     "@types/node": "^20.0.0",
     "tsx": "^4.19.3",
     "typescript": "^5.0.0"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.5.0"
 }
