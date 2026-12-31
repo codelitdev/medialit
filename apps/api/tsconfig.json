@@ -9,7 +9,6 @@
         "forceConsistentCasingInFileNames": true,
         "resolveJsonModule": true,
         "noEmit": true,
-        "baseUrl": ".",
         "paths": {
             "@/*": ["./src/*"],
             "zod/v3": ["./node_modules/zod/v3/index.d.cts"]

@@ -41,7 +41,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       # The API makes thumbnails with ffmpeg and converts images with cwebp.
       - name: Install ffmpeg and webp
@@ -74,7 +74,7 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.4
+          bun-version: 1.5.0
 
       - uses: docker/setup-buildx-action@v3
 

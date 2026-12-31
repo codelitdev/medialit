@@ -11,8 +11,8 @@
     },
     "scripts": {
         "test": "echo \"types only\" && exit 0",
-        "build": "tsc --noEmit",
-        "typecheck": "tsc --noEmit"
+        "build": "bun check",
+        "typecheck": "bun check"
     },
     "devDependencies": {
         "typescript": "^5.9.3"

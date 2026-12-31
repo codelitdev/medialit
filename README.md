@@ -184,7 +184,7 @@ Upgrading? Follow the guide for each version you pass:
 
 ## Development
 
-**Requirements:** [Bun](https://bun.sh) 1.4.4, Docker, `ffmpeg` for thumbnails, posters and video encoding, and `webp` for image conversion. We develop on Linux; on Windows, use WSL.
+**Requirements:** [Bun](https://bun.sh) 1.5.0, Docker, `ffmpeg` for thumbnails, posters and video encoding, and `webp` for image conversion. We develop on Linux; on Windows, use WSL.
 
 ```bash
 sudo apt install ffmpeg webp
