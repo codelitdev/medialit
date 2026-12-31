@@ -1,5 +1,14 @@
 # @medialit/web
 
+## 0.8.1
+
+### Patch Changes
+
+- 13655e1: Signing out of the dashboard now ends the session. Before, you stayed signed in when the dashboard and the API were on different subdomains.
+- fbc5c6b: Make the Docker images much smaller
+
+    The API image is about 75% smaller, and the web and transcription images about 60%. The images no longer include a package manager or the usual command line tools, only a basic shell. Commands such as `bun apps/api/scripts/jobs.ts` work as before.
+
 ## 0.8.0
 
 ### Minor Changes
