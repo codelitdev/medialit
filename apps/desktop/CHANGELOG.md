@@ -1,5 +1,12 @@
 # @medialit/desktop
 
+## 0.2.2
+
+### Patch Changes
+
+- Updated dependencies [6798d5a]
+    - @medialit/sync-core@0.1.5
+
 ## 0.2.1
 
 ### Patch Changes
