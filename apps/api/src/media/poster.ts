@@ -9,8 +9,7 @@
  * commit, and this job is queued in the commit, so it could run first.
  */
 import path from "node:path";
-import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { Constants } from "@medialit/models";
 import thumbnail, { posterSeekSeconds } from "@medialit/thumbnail";
 import { ProcessLimitError } from "@medialit/images";
@@ -89,11 +88,11 @@ export const posterJob = derivativeJob({
                 }
                 throw err;
             }
-            const bytes = (await stat(output)).size;
+            const poster = await readFile(output);
             await putObject(
                 {
                     Key: `${privateFolder}${POSTER_KEY}`,
-                    Body: createReadStream(output),
+                    Body: poster,
                     ContentType: "image/webp",
                     Bucket: cloudBucket,
                 },
@@ -108,7 +107,11 @@ export const posterJob = derivativeJob({
                 },
                 "poster made",
             );
-            return { key: POSTER_KEY, mimeType: "image/webp", size: bytes };
+            return {
+                key: POSTER_KEY,
+                mimeType: "image/webp",
+                size: poster.length,
+            };
         } finally {
             await removeWorkDir(workDir);
         }
