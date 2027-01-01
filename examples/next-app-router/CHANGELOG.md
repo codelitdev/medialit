@@ -1,5 +1,12 @@
 # @example/next-app-router
 
+## 0.1.16
+
+### Patch Changes
+
+- Updated dependencies [bbc32ac]
+    - medialit@0.10.1
+
 ## 0.1.15
 
 ### Patch Changes
