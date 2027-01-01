@@ -1,5 +1,12 @@
 # @medialit/cli
 
+## 0.7.5
+
+### Patch Changes
+
+- Updated dependencies [bbc32ac]
+    - medialit@0.10.1
+
 ## 0.7.4
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # @medialit/api
 
+## 0.12.1
+
+### Patch Changes
+
+- bbc32ac: Thumbnails, video posters and converted WebP images are written to storage again when the connection drops. Before, one dropped connection could leave an upload without its thumbnail.
+
 ## 0.12.0
 
 ### Minor Changes

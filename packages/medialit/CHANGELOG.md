@@ -1,5 +1,11 @@
 # medialit
 
+## 0.10.1
+
+### Patch Changes
+
+- bbc32ac: `require("medialit")` works in CommonJS projects. It failed with `MODULE_NOT_FOUND`.
+
 ## 0.10.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "medialit",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "MediaLit Server SDK for managing media files",
   "main": "dist/index.cjs",
   "module": "dist/index.mjs",
