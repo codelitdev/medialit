@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { createWriteStream, ReadStream } from "fs";
+import { createWriteStream } from "fs";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { Upload } from "@aws-sdk/lib-storage";
@@ -39,7 +39,9 @@ import { contentDisposition } from "./content-disposition";
 
 export interface UploadParams {
     Key: string;
-    Body: ReadStream | Buffer;
+    /** Bytes, never a stream: the AWS SDK retries a failed request only when
+     * it can send the body again. Use `streamToObject` for large files. */
+    Body: Buffer;
     ContentType: string;
     Tagging?: string;
     Bucket?: string;

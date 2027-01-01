@@ -5,7 +5,7 @@
  */
 import { randomBytes } from "node:crypto";
 import path from "node:path";
-import { createReadStream } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { convertToWebp, ProcessLimitError } from "@medialit/images";
 import {
     Constants,
@@ -1014,7 +1014,7 @@ async function convertMain(input: {
     await putObject(
         {
             Key: input.destinationKey,
-            Body: createReadStream(output),
+            Body: await readFile(output),
             ContentType: "image/webp",
             Tagging: input.tags,
             Bucket: cloudBucket,

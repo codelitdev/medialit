@@ -1,6 +1,5 @@
 import path from "path";
-import { stat } from "fs/promises";
-import { createReadStream } from "fs";
+import { readFile } from "fs/promises";
 import thumbnail from "@medialit/thumbnail";
 import { checkImageFile } from "@medialit/images";
 import { Constants } from "@medialit/models";
@@ -267,16 +266,17 @@ export async function finalizeStoredUpload(
                     const source = await generateSignedUrl(key, cloudBucket);
                     await thumbnail.forVideo(source, thumbPath);
                 }
+                const thumbBytes = await readFile(thumbPath);
                 await putObject({
                     Key: thumbKey,
-                    Body: createReadStream(thumbPath),
+                    Body: thumbBytes,
                     ContentType: "image/webp",
                     Tagging: tags,
                     Bucket: cloudBucket,
                 });
                 stored.add(thumbKey);
                 thumbnailGenerated = true;
-                thumbnailSize = (await stat(thumbPath)).size;
+                thumbnailSize = thumbBytes.length;
                 thumbnailOutcome = "made";
             } catch (err: any) {
                 thumbnailOutcome =

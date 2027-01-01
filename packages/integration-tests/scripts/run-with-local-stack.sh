@@ -190,6 +190,13 @@ wait_ready worker "$worker_pid" "$worker_port"
 echo "--- Building the SDK, uploader and CLI"
 bun --filter medialit --filter @medialit/uploader --filter @medialit/cli build >/dev/null
 
+echo "--- Loading the built SDK with require() and import"
+(
+    cd packages/medialit
+    node -e 'if (typeof require("medialit").MediaLit !== "function") process.exit(1)'
+    node --input-type=module -e 'import { MediaLit } from "medialit"; new MediaLit({ apiKey: "x" })'
+)
+
 echo "--- Running the integration tests"
 MEDIALIT_APIKEY="$api_key" MEDIALIT_SERVER="http://localhost:${api_port}" \
     MEDIALIT_READONLY_APIKEY="$readonly_key" \
