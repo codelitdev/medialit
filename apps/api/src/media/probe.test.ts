@@ -138,6 +138,22 @@ describe("imageMetadata", () => {
         });
         assert.equal(await imageMetadata(Buffer.from("hello")), null);
     });
+
+    test("reports a photo's size as shown", async () => {
+        // EXIF orientation 6, then a 640 x 360 frame.
+        const jpeg = Buffer.from(
+            "ffd8ffe100224578696600004d4d002a00000008000101120003000000010006" +
+                "000000000000ffc000110801680280030000000000000000" +
+                "00",
+            "hex",
+        );
+        assert.deepEqual(await imageMetadata(jpeg), {
+            kind: "image",
+            width: 360,
+            height: 640,
+            format: "jpeg",
+        });
+    });
 });
 
 const ffmpeg = findExecutable("ffmpeg");

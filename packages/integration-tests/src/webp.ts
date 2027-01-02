@@ -7,6 +7,7 @@
  * with no concurrent media writes.
  */
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import {
     checkProcessing,
@@ -24,6 +25,54 @@ interface MediaSettings {
 
 /** MediaLit's one thumbnail size for the 64x36 PNG: 16:9, never enlarged. */
 const THUMBNAIL = { width: 64, height: 36 };
+
+/** A 160x96 photo as a phone stores an upright one: lying on its side, with
+ * an EXIF orientation of 6. Upright, its top half is blue then red, and its
+ * bottom half yellow then green. */
+function generatePhonePhoto(): Buffer {
+    const jpeg = execFileSync("ffmpeg", [
+        ...["-v", "error", "-f", "lavfi", "-i", "color=red:s=80x48"],
+        ...["-f", "lavfi", "-i", "color=lime:s=80x48"],
+        ...["-f", "lavfi", "-i", "color=blue:s=80x48"],
+        ...["-f", "lavfi", "-i", "color=yellow:s=80x48"],
+        "-filter_complex",
+        "[0][1]hstack[a];[2][3]hstack[b];[a][b]vstack,format=yuvj420p",
+        ...["-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "-"],
+    ]);
+    const exif = Buffer.from(
+        "ffe100224578696600004d4d002a00000008000101120003000000010006" +
+            "000000000000",
+        "hex",
+    );
+    return Buffer.concat(
+        [jpeg.subarray(0, 2), exif, jpeg.subarray(2)].map((part) =>
+            Uint8Array.from(part),
+        ),
+    );
+}
+
+/** The colors a quarter of the way in from each corner, as R, G, B or Y: top
+ * left, top right, bottom left, bottom right. */
+function cornerColors(image: Buffer): string {
+    const rgb = execFileSync(
+        "ffmpeg",
+        [
+            ...["-v", "error", "-i", "-", "-vf", "scale=4:4:flags=neighbor"],
+            ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+        ],
+        { input: Uint8Array.from(image) },
+    );
+    return [0, 3, 12, 15]
+        .map((pixel) => {
+            const [r, g, b] = [...rgb.subarray(pixel * 3, pixel * 3 + 3)].map(
+                (value) => value > 127,
+            );
+            if (b) return r || g ? "?" : "B";
+            if (r) return g ? "Y" : "R";
+            return g ? "G" : "?";
+        })
+        .join("");
+}
 
 /** Width and height from a WebP header. */
 export function webpSize(bytes: Buffer): { width: number; height: number } {
@@ -122,12 +171,15 @@ export async function runWebpIntegrationTests(
         return Number(object(await api("media/get/size")).storage);
     }
 
-    async function formUpload(access: "public" | "private") {
+    async function formUpload(
+        access: "public" | "private",
+        file = { bytes: png, type: "image/png", name: "webp-form.png" },
+    ) {
         const form = new FormData();
         form.set(
             "file",
-            new Blob([Uint8Array.from(png)], { type: "image/png" }),
-            "webp-form.png",
+            new Blob([Uint8Array.from(file.bytes)], { type: file.type }),
+            file.name,
         );
         form.set("access", access);
         form.set("group", group);
@@ -311,6 +363,41 @@ export async function runWebpIntegrationTests(
         log(
             "PASS seal with useWebP: false keeps the PNG, its hash and its thumbnail",
         );
+
+        const photo = {
+            bytes: generatePhonePhoto(),
+            type: "image/jpeg",
+            name: "phone.jpg",
+        };
+        for (const useWebP of [true, false]) {
+            const media = await formUpload("private", photo);
+            const sealed = object(
+                await api(
+                    `media/seal/${encodeURIComponent(String(media.mediaId))}`,
+                    { processing: { useWebP } },
+                ),
+            );
+            const metadata = object(sealed.metadata);
+            assert.deepEqual(
+                [metadata.width, metadata.height],
+                [96, 160],
+                "metadata gives the size as shown",
+            );
+            const bytes = await download(sealed.file);
+            if (useWebP) {
+                assert.equal(sealed.mimeType, "image/webp");
+                assert.deepEqual(webpSize(bytes), { width: 96, height: 160 });
+                assert.equal(cornerColors(bytes), "BRYG");
+            } else {
+                assert.deepEqual(bytes, photo.bytes);
+            }
+            assert.equal(
+                cornerColors(await download(sealed.thumbnail)),
+                "BRYG",
+                "the thumbnail is upright",
+            );
+        }
+        log("PASS a phone photo stays upright as WebP and in its thumbnail");
     } catch (error) {
         failure = error;
     } finally {

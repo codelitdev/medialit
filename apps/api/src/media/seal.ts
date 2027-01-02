@@ -873,7 +873,7 @@ async function readSealMetadata(input: {
                 bytes: IMAGE_HEAD_BYTES,
             });
             metadata = await imageMetadata(head);
-            // Converting keeps the size and changes the format.
+            // Converting keeps the size as shown and changes the format.
             if (metadata && input.convertedToWebp) metadata.format = "webp";
         } else if (type.startsWith("video/") || type.startsWith("audio/")) {
             const url = await generateSignedUrl(input.key, cloudBucket);

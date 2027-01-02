@@ -9,7 +9,11 @@
  * uploaded as a video can't make it fetch other URLs), and is killed when
  * it runs too long.
  */
-import { readImageInfoFromBuffer, runLimited } from "@medialit/images";
+import {
+    displaySize,
+    readImageInfoFromBuffer,
+    runLimited,
+} from "@medialit/images";
 import {
     VIDEO_INPUT_FORMATS,
     VIDEO_INPUT_PROTOCOLS,
@@ -201,8 +205,8 @@ export async function imageMetadata(
     if (!info) return null;
     return {
         kind: "image",
-        width: info.width,
-        height: info.height,
+        // As shown: a phone's upright photo can be stored on its side.
+        ...displaySize(info),
         format: info.format,
     };
 }

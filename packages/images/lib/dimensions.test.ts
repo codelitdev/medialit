@@ -3,8 +3,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
-import { readImageInfoFromBuffer, readImageInfoFromFile } from "./dimensions";
-import { makePng } from "./test-helpers";
+import {
+    displaySize,
+    readImageInfoFromBuffer,
+    readImageInfoFromFile,
+} from "./dimensions";
+import { exifSegment, makePng } from "./test-helpers";
 
 const dirs: string[] = [];
 after(async () => {
@@ -64,6 +68,77 @@ test("reads JPEG dimensions past other segments", async () => {
         width: 600,
         height: 300,
     });
+});
+
+/** A JPEG header: the segments, then a 600 x 300 frame. */
+function jpegHeader(...segments: Buffer[]): Buffer {
+    return Buffer.concat([
+        Buffer.from([0xff, 0xd8]),
+        ...segments,
+        Buffer.from([0xff, 0xc0, 0, 17, 8, 300 >> 8, 300 & 255, 600 >> 8]),
+        Buffer.from([600 & 255, 3, ...Buffer.alloc(9)]),
+    ]);
+}
+
+test("reads a JPEG's EXIF orientation in either byte order", async () => {
+    for (const order of ["II", "MM"] as const) {
+        for (const orientation of [2, 3, 4, 5, 6, 7, 8]) {
+            const info = await readImageInfoFromBuffer(
+                jpegHeader(exifSegment(orientation, order)),
+            );
+            assert.deepEqual(info, {
+                format: "jpeg",
+                width: 600,
+                height: 300,
+                orientation,
+            });
+            assert.deepEqual(
+                displaySize(info),
+                orientation >= 5
+                    ? { width: 300, height: 600 }
+                    : { width: 600, height: 300 },
+            );
+        }
+    }
+});
+
+test("finds EXIF after another APP1 segment", async () => {
+    const xmp = Buffer.from("http://ns.adobe.com/xap/1.0/\0<x/>", "latin1");
+    const info = await readImageInfoFromBuffer(
+        jpegHeader(
+            Buffer.from([0xff, 0xe1, 0, xmp.length + 2]),
+            xmp,
+            exifSegment(6),
+        ),
+    );
+    assert.equal(info?.orientation, 6);
+});
+
+test("treats a missing, normal or malformed orientation as upright", async () => {
+    const badOffset = exifSegment(6);
+    badOffset.writeUInt32LE(0xfffffff0, 14);
+    const tooManyEntries = exifSegment(6);
+    tooManyEntries.writeUInt16LE(0xffff, 18);
+    tooManyEntries.writeUInt16LE(0x0111, 20);
+    const badOrder = exifSegment(6);
+    badOrder.write("XX", 10, "latin1");
+    const empty = Buffer.from([0xff, 0xe1, 0, 8, ...Buffer.from("Exif\0\0")]);
+    for (const segment of [
+        Buffer.alloc(0),
+        exifSegment(0),
+        exifSegment(1),
+        exifSegment(9),
+        badOffset,
+        tooManyEntries,
+        badOrder,
+        empty,
+    ]) {
+        assert.deepEqual(await readImageInfoFromBuffer(jpegHeader(segment)), {
+            format: "jpeg",
+            width: 600,
+            height: 300,
+        });
+    }
 });
 
 test("reads WebP and GIF dimensions", async () => {
