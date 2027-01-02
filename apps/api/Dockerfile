@@ -35,8 +35,8 @@ RUN sed -i 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/debian.s
 # detected and read exactly as Debian's ffmpeg reads them (MPEG streams, for
 # one, are identified with the raw demuxers); AV1 needs dav1d. The code limits
 # which formats and protocols it accepts. The lists below are only what the
-# arguments in packages/thumbnail and apps/api/src/media write, filter and
-# connect with. Add to them when that code starts using something new.
+# arguments in packages/images, packages/thumbnail and apps/api/src/media
+# write, filter and connect with. Add to them when that code starts using something new.
 RUN cd /src/ffmpeg-*/ \
     && triplet=$(dpkg-architecture -a "$TARGETARCH" -qDEB_HOST_MULTIARCH 2>/dev/null) \
     && export PKG_CONFIG_LIBDIR="/usr/lib/$triplet/pkgconfig:/usr/share/pkgconfig" \
@@ -52,7 +52,7 @@ RUN cd /src/ffmpeg-*/ \
         --disable-encoders --enable-encoder=aac,libwebp,libwebp_anim,libx264,pcm_s16le \
         --disable-muxers --enable-muxer=hls,image2,mp4,wav,webp \
         --disable-protocols --enable-protocol=file,http,https,tcp,tls \
-        --disable-filters --enable-filter=aresample,crop,metadata,scale,signalstats,split,thumbnail \
+        --disable-filters --enable-filter=aresample,crop,hflip,metadata,scale,signalstats,split,thumbnail,transpose,vflip \
         || { tail -n 40 ffbuild/config.log; exit 1; } \
     && make -j"$(nproc)" \
     && make install-progs install-libs DESTDIR=/built

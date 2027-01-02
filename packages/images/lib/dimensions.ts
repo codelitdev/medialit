@@ -2,10 +2,19 @@ import { open } from "node:fs/promises";
 
 export type ImageFormat = "png" | "jpeg" | "webp" | "gif";
 
+/** How to turn the stored pixels to show the image: EXIF's `Orientation`.
+ * 1 is as stored, 2 to 4 are flips and a half turn, and 5 to 8 also swap
+ * width and height. */
+export type ImageOrientation = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+
 export interface ImageInfo {
     format: ImageFormat;
+    /** Of the pixels as stored, before `orientation`. */
     width: number;
     height: number;
+    /** JPEG only, and only when it isn't 1. Phones store an upright photo
+     * lying on its side and set this. */
+    orientation?: ImageOrientation;
 }
 
 /** Reads `length` bytes at `offset`; returns fewer at the end of the file. */
@@ -25,10 +34,42 @@ function isJpegFrameMarker(marker: number): boolean {
     );
 }
 
+/** An APP1 segment holds at most this much. */
+const MAX_EXIF_BYTES = 65_533;
+
+/** The `Orientation` tag from an EXIF segment's bytes, or 1 when it doesn't
+ * say or is malformed. */
+function exifOrientation(segment: Buffer): ImageOrientation {
+    if (segment.length < 14) return 1;
+    const tiff = segment.subarray(6);
+    const order = tiff.toString("latin1", 0, 2);
+    if (order !== "II" && order !== "MM") return 1;
+    const little = order === "II";
+    const u16 = (at: number) =>
+        little ? tiff.readUInt16LE(at) : tiff.readUInt16BE(at);
+    const u32 = (at: number) =>
+        little ? tiff.readUInt32LE(at) : tiff.readUInt32BE(at);
+    if (u16(2) !== 42) return 1;
+    const ifd = u32(4);
+    if (ifd + 2 > tiff.length) return 1;
+    const entries = u16(ifd);
+    for (let i = 0; i < entries; i++) {
+        const entry = ifd + 2 + i * 12;
+        if (entry + 12 > tiff.length) return 1;
+        if (u16(entry) !== 0x0112) continue;
+        // One SHORT, stored in the entry itself.
+        if (u16(entry + 2) !== 3 || u32(entry + 4) !== 1) return 1;
+        const value = u16(entry + 8);
+        return value >= 1 && value <= 8 ? (value as ImageOrientation) : 1;
+    }
+    return 1;
+}
+
 async function jpegSize(
     read: ByteReader,
-): Promise<{ width: number; height: number } | null> {
+): Promise<Omit<ImageInfo, "format"> | null> {
     let offset = 2;
+    let orientation: ImageOrientation | undefined;
     for (let i = 0; i < MAX_JPEG_SEGMENTS; i++) {
         const head = await read(offset, 4);
         if (head.length < 4 || head[0] !== 0xff) return null;
@@ -59,11 +100,32 @@ async function jpegSize(
             return {
                 height: frame.readUInt16BE(1),
                 width: frame.readUInt16BE(3),
+                ...(orientation && orientation !== 1 ? { orientation } : {}),
             };
+        }
+        if (marker === 0xe1 && orientation === undefined) {
+            // Other APP1 segments, such as XMP, can come before EXIF.
+            const segment = await read(
+                offset + 4,
+                Math.min(length - 2, MAX_EXIF_BYTES),
+            );
+            if (segment.toString("latin1", 0, 6) === "Exif\0\0") {
+                orientation = exifOrientation(segment);
+            }
         }
         offset += 2 + length;
     }
     return null;
+}
+
+/** Width and height as shown, after `orientation`. */
+export function displaySize(info: ImageInfo): {
+    width: number;
+    height: number;
+} {
+    return (info.orientation ?? 1) >= 5
+        ? { width: info.height, height: info.width }
+        : { width: info.width, height: info.height };
 }
 
 /**

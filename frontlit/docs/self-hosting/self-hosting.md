@@ -609,12 +609,12 @@ An upload counts toward storage from the moment it starts. If MediaLit restarts 
 
 ## Limit image conversion
 
-When an app turns WebP on, the API converts each JPEG or PNG image with `cwebp` while it seals it. Images come from your users, so the conversion is bounded. When a limit is hit, the seal still succeeds and keeps the original image, and `processing.error` says why.
+When an app turns WebP on, the API converts each JPEG or PNG image with `cwebp` while it seals it, or with `ffmpeg` when it is a photo that has to be turned upright. Images come from your users, so the conversion is bounded. When a limit is hit, the seal still succeeds and keeps the original image, and `processing.error` says why.
 
 ```sh
 WEBP_MAX_INPUT_BYTES=26214400  # 25 MB: larger images are not converted
 WEBP_MAX_PIXELS=50000000       # 50 megapixels, read from the image header without decoding it
-WEBP_MAX_MEMORY_MB=1024        # memory limit for each cwebp process
+WEBP_MAX_MEMORY_MB=1024        # memory limit for each conversion process
 WEBP_TIMEOUT_MS=30000          # a conversion that takes longer is stopped
 WEBP_CONCURRENCY=2             # conversions running at once in each API process
 WEBP_QUEUE_WAIT_MS=10000       # a seal waits this long for a free slot, then seals without converting

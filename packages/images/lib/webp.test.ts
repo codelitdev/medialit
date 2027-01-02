@@ -12,12 +12,47 @@ import {
 import { findExecutable, runLimited } from "./process";
 import { Slots } from "./slots";
 import { convertToWebp } from "./webp";
-import { makePng } from "./test-helpers";
+import { readImageInfoFromFile } from "./dimensions";
+import { makePng, withOrientation } from "./test-helpers";
 
 let dir: string;
 let fakeBin: string;
 const realPath = process.env.PATH;
 const hasRealCwebp = Boolean(findExecutable("cwebp"));
+const hasFfmpeg = Boolean(findExecutable("ffmpeg"));
+
+/** A 96 x 64 JPEG with a color in each corner: red, green, blue, yellow. */
+function cornersJpeg(): Buffer {
+    return execFileSync("ffmpeg", [
+        ...["-v", "error", "-f", "lavfi", "-i", "color=red:s=48x32"],
+        ...["-f", "lavfi", "-i", "color=lime:s=48x32"],
+        ...["-f", "lavfi", "-i", "color=blue:s=48x32"],
+        ...["-f", "lavfi", "-i", "color=yellow:s=48x32"],
+        "-filter_complex",
+        "[0][1]hstack[a];[2][3]hstack[b];[a][b]vstack,format=yuvj420p",
+        ...["-frames:v", "1", "-q:v", "2", "-f", "mjpeg", "-"],
+    ]);
+}
+
+/** The corner colors as R, G, B or Y: top left, top right, bottom left,
+ * bottom right. */
+function corners(file: string, width: number, height: number): string {
+    const rgb = execFileSync("ffmpeg", [
+        ...["-v", "error", "-i", file],
+        ...["-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+    ]);
+    assert.equal(rgb.length, width * height * 3);
+    const at = (x: number, y: number) => {
+        const i = (y * width + x) * 3;
+        const [r, g, b] = [...rgb.subarray(i, i + 3)].map((v) => v > 127);
+        if (b) return r || g ? "?" : "B";
+        if (r) return g ? "Y" : "R";
+        return g ? "G" : "?";
+    };
+    const [l, r] = [width >> 2, width - (width >> 2)];
+    const [t, b] = [height >> 2, height - (height >> 2)];
+    return at(l, t) + at(r, t) + at(l, b) + at(r, b);
+}
 
 function limits(overrides: Partial<ImageLimits> = {}): ImageLimits {
     return { ...DEFAULT_IMAGE_LIMITS, ...overrides };
@@ -125,6 +160,72 @@ describe("convertToWebp", () => {
                 result.status === "converted" && result.size,
                 bytes.length,
             );
+        },
+    );
+
+    test(
+        "turns a photo upright for every EXIF orientation",
+        {
+            skip:
+                !(hasRealCwebp && hasFfmpeg) &&
+                "cwebp or ffmpeg is not installed",
+        },
+        async () => {
+            const jpeg = cornersJpeg();
+            // How each orientation shows red, green, blue, yellow.
+            const shown = {
+                1: "RGBY",
+                2: "GRYB",
+                3: "YBGR",
+                4: "BYRG",
+                5: "RBGY",
+                6: "BRYG",
+                7: "YGBR",
+                8: "GYRB",
+            };
+            for (const [key, expected] of Object.entries(shown)) {
+                const orientation = Number(key);
+                const input = path.join(dir, `turn-${key}`);
+                const output = path.join(dir, `turn-${key}.webp`);
+                await writeFile(input, withOrientation(jpeg, orientation));
+                const result = await convertToWebp(input, output, {
+                    quality: 80,
+                    limits: limits(),
+                    slots: new Slots(1),
+                });
+                assert.equal(
+                    result.status,
+                    "converted",
+                    JSON.stringify(result),
+                );
+                const [width, height] = orientation >= 5 ? [64, 96] : [96, 64];
+                assert.deepEqual(await readImageInfoFromFile(output), {
+                    format: "webp",
+                    width,
+                    height,
+                });
+                assert.equal(
+                    corners(output, width, height),
+                    expected,
+                    `orientation ${key}`,
+                );
+            }
+        },
+    );
+
+    test(
+        "fails on a photo to turn that is cut short, so the original is kept",
+        { skip: !hasFfmpeg && "ffmpeg is not installed" },
+        async () => {
+            const input = path.join(dir, "cut");
+            const jpeg = withOrientation(cornersJpeg(), 6);
+            await writeFile(input, jpeg.subarray(0, jpeg.length - 200));
+            const result = await convertToWebp(
+                input,
+                path.join(dir, "cut.webp"),
+                { quality: 80, limits: limits(), slots: new Slots(1) },
+            );
+            assert.equal(result.status, "failed", JSON.stringify(result));
         },
     );
 

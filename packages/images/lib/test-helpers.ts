@@ -46,3 +46,41 @@ export function makePng(width: number, height: number, rows = height): Buffer {
         chunk("IEND", Buffer.alloc(0)),
     ]);
 }
+
+/** A JPEG APP1 segment whose EXIF holds only `Orientation`. */
+export function exifSegment(
+    orientation: number,
+    order: "II" | "MM" = "II",
+): Buffer {
+    const segment = Buffer.alloc(36);
+    const little = order === "II";
+    const u16 = (value: number, at: number) =>
+        little
+            ? segment.writeUInt16LE(value, at)
+            : segment.writeUInt16BE(value, at);
+    const u32 = (value: number, at: number) =>
+        little
+            ? segment.writeUInt32LE(value, at)
+            : segment.writeUInt32BE(value, at);
+    segment.writeUInt16BE(0xffe1, 0);
+    segment.writeUInt16BE(segment.length - 2, 2);
+    segment.write("Exif\0\0", 4, "latin1");
+    segment.write(order, 10, "latin1");
+    u16(42, 12);
+    u32(8, 14); // the first IFD, from the byte order mark
+    u16(1, 18); // one entry
+    u16(0x0112, 20); // Orientation
+    u16(3, 22); // SHORT
+    u32(1, 24); // one value
+    u16(orientation, 28);
+    return segment;
+}
+
+/** Puts an EXIF orientation at the start of a JPEG. */
+export function withOrientation(jpeg: Buffer, orientation: number): Buffer {
+    return Buffer.concat([
+        jpeg.subarray(0, 2),
+        exifSegment(orientation),
+        jpeg.subarray(2),
+    ]);
+}
